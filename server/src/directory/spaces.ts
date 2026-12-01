@@ -15,7 +15,7 @@ import type { SpaceRole } from '@shared/roles';
 import type { DeletedSpaceDTO, SpaceSummaryDTO } from '@shared/types';
 import { generateSpaceId, isSpaceId } from '../core/ids';
 import type { Db } from '../core/db';
-import type { MirrorProfile } from '../core/ports';
+import type { MirrorProfile, SpaceInit } from '../core/ports';
 import { notFound, quotaExceeded, rateLimited, unavailable } from '../http/errors';
 import type { DirectoryContext } from './context';
 import { spacesCreatedPolicy } from './throttle';
@@ -255,7 +255,7 @@ export function insertSpace(db: Db, o: { name: string; ownerId: number; nowMs: n
 export async function provisionSpace(
   ctx: DirectoryContext,
   space: SpaceRow,
-  o: { owner: MirrorProfile; status: 'active' | 'importing'; sampleData: { today?: string } | null },
+  o: { owner: MirrorProfile; status: 'active' | 'importing'; sampleData: SpaceInit['sampleData'] },
 ): Promise<boolean> {
   const { db } = ctx;
   try {
@@ -285,7 +285,7 @@ export async function provisionSpace(
 /** POST /api/spaces (§5.8.16): quota, sc:<userId>, then a provisioning row, init and the status. */
 export async function createSpace(
   ctx: DirectoryContext,
-  o: { owner: MirrorProfile; name: string; sampleData: { today?: string } | null; forImport: boolean },
+  o: { owner: MirrorProfile; name: string; sampleData: SpaceInit['sampleData']; forImport: boolean },
 ): Promise<SpaceSummaryDTO> {
   const { db, config } = ctx;
   const userId = o.owner.userId;

@@ -41,6 +41,8 @@ export interface McpDeps {
   tokenSpaces(): Promise<TokenSpace[] | null>;
   /** One space API request with the token: `path` as the space app knows it (/api/tasks/12). */
   callSpace(spaceId: string, method: string, path: string, body?: unknown): Promise<Response>;
+  /** Tools this endpoint neither lists nor runs (the public demo hides delete_task, docs/demo.md). */
+  hiddenTools?: ReadonlySet<string>;
 }
 
 /**
@@ -53,10 +55,12 @@ export function gatewayMcpDeps(o: {
   meta: TrustedMeta;
   directory: Pick<DirectoryClient, 'tokenSpaces'>;
   spaces: SpaceHostClient;
+  hiddenTools?: ReadonlySet<string>;
 }): McpDeps {
   const tokenHash = sha256Hex(o.token);
   const meta: TrustedMeta = { ...o.meta, sessionTokenHash: tokenHash, sessionCookie: 'token' };
   return {
+    hiddenTools: o.hiddenTools,
     tokenSpaces: () => o.directory.tokenSpaces({ tokenHash, client: { clientIp: o.meta.clientIp, userAgent: o.meta.userAgent } }),
     async callSpace(spaceId, method, path, body) {
       if (!isSpaceId(spaceId)) return json({ error: { code: 'not_found', message: 'No such space' } }, 404);
@@ -400,9 +404,9 @@ function unknownArgumentsMessage(tool: Tool, unknown: string[]): string {
 }
 
 let toolList: JsonObject[] | null = null;
-function listTools(): JsonObject[] {
+function listTools(hidden?: ReadonlySet<string>): JsonObject[] {
   toolList ??= TOOLS.map((t) => ({ name: t.name, description: t.description, inputSchema: inputSchema(t) }));
-  return toolList;
+  return hidden && hidden.size > 0 ? toolList.filter((t) => !hidden.has(String(t.name))) : toolList;
 }
 
 // ---- JSON-RPC -----------------------------------------------------------------------------------
@@ -434,9 +438,9 @@ async function dispatch(method: string, params: JsonObject, deps: McpDeps): Prom
     case 'ping':
       return {};
     case 'tools/list':
-      return { tools: listTools() };
+      return { tools: listTools(deps.hiddenTools) };
     case 'tools/call': {
-      const tool = typeof params.name === 'string' ? TOOL_BY_NAME.get(params.name) : undefined;
+      const tool = typeof params.name === 'string' && !deps.hiddenTools?.has(params.name) ? TOOL_BY_NAME.get(params.name) : undefined;
       if (!tool) throw new RpcFailure(INVALID_PARAMS, `Unknown tool: ${String(params.name)}`);
       const args = params.arguments && typeof params.arguments === 'object' ? (params.arguments as JsonObject) : {};
       if (tool.space !== false && (typeof args.space !== 'string' || args.space === '')) {

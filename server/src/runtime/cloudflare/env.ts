@@ -60,4 +60,12 @@ export interface Env {
   INVITATIONS_PER_DAY?: string;
   SPACE_DAILY_ROW_WRITES?: string;
   SPACE_MAX_BYTES?: string;
+  // The public demo (docs/demo.md)
+  DEMO_MODE?: string;
+  DEMO_EMAIL?: string;
+  DEMO_PASSWORD?: string;
+  DEMO_TOKEN?: string;
+  DEMO_SPACE_NAME?: string;
+  DEMO_OWNER_EMAIL?: string;
+  DEMO_RESET_MINUTES?: string;
 }
