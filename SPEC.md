@@ -549,6 +549,12 @@ the two tasks, or NULL for a tie. Answering a pair again replaces the earlier an
   `prioritization` block holds `{ sets, items, comparisons }`. Validation checks the block's own references, that a
   comparison's tasks are items of its set, and that a task's `prioritySetId` names a set in the file (an absent block
   counts as empty). Who created a set or answered a pair isn't carried.
+- **MCP (HL-7):** five tools, each one space-API request through the same gate: `prioritize_create_set`
+  (`prioritizeSetCreateInput`), `prioritize_next_pair`, `prioritize_record_choice` (`setId` + `prioritizeChoiceInput`;
+  returns the next pair, so the loop is one call per answer), `prioritize_undo` (`setId`, `a`, `b`) and
+  `prioritize_result`. Their descriptions carry the interview protocol (one pair at a time, never answer for the
+  person, say it's confirmed in the web app). **There is no confirm tool**: confirming stays admin-only in the UI, and a
+  member token can't write `priority_rank`. Sets can't be deleted, so the create description tells agents to reuse one.
 - **Compatibility:** migration 6 is additive (`compatibleFrom: 1`). An older build never reads the new tables or
   columns. Roll back *before* an import, not after: an older build's import replaces the tasks but leaves the sets.
 
