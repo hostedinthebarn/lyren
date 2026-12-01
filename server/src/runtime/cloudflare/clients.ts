@@ -43,7 +43,7 @@ type DirectoryStub = Pick<
   DirectoryDO,
   'fetch' | 'authorizeSpace' | 'tokenSpaces' | 'spaceSync' | 'importCandidates' | 'reserveImport' | 'refundImport' | 'importCommitted'
 >;
-type SpaceStub = Pick<SpaceDO, 'fetch' | 'init' | 'invalidate' | 'destroy' | 'stats'>;
+type SpaceStub = Pick<SpaceDO, 'fetch' | 'init' | 'reset' | 'invalidate' | 'destroy' | 'stats'>;
 
 /** Runs an RPC; its failure becomes an Error that names the call (the original is its cause). */
 async function rpc<T>(what: string, call: () => Promise<T>): Promise<T> {
@@ -125,6 +125,10 @@ export class DoSpaceAdminClient implements SpaceAdminClient {
 
   invalidate(spaceId: string): Promise<void> {
     return rpc(`The invalidate of space ${spaceId}`, () => this.stub(spaceId).invalidate());
+  }
+
+  reset(init: SpaceInit): Promise<void> {
+    return rpc(`The reset of space ${init.spaceId}`, () => this.stub(init.spaceId).reset(init));
   }
 
   async destroy(spaceId: string): Promise<void> {

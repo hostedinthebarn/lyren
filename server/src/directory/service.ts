@@ -5,6 +5,7 @@
 
 import type { DirectoryClient, SpaceAuthResult, SpaceIdentity, SpaceSyncPayload, TrustedMeta } from '../core/ports';
 import { orphanedPasskeysWarning } from './admin';
+import { ensureDemo, nextResetAt, resetDemo } from './demo';
 import type { DirectoryContext } from './context';
 import { purgeExpiredDevices } from './devices';
 import { importCandidates, importCommitted, refundImport, reserveImport } from './imports';
@@ -49,6 +50,15 @@ export interface DirectoryService extends Omit<DirectoryClient, 'serve'> {
    * alarm logs it (it reads every passkey, too much for each start of the directory object).
    */
   passkeyWarning(): string | null;
+  /**
+   * DEMO_MODE only (null when it is off): make the demo accounts, space and token exist as configured
+   * (directory/demo.ts), and what the hourly reset does. `nextResetAt` is the time (ms) of the next reset.
+   */
+  readonly demo: {
+    ensure(): Promise<void>;
+    reset(): Promise<void>;
+    nextResetAt(nowMs: number): number;
+  } | null;
   /** Write buffered throttle counts (before the process exits). */
   flush(): void;
 }
@@ -214,6 +224,13 @@ export function createDirectoryService(ctx: DirectoryContext, startupWarnings: r
     maintenance,
     ensureSetupCode: () => (db.get('SELECT 1 AS present FROM users LIMIT 1') ? null : ctx.setupCode.ensure()),
     startupWarnings,
+    demo: ctx.config.demo
+      ? {
+          ensure: async () => void (await ensureDemo(ctx)),
+          reset: () => resetDemo(ctx),
+          nextResetAt: (nowMs) => nextResetAt(nowMs, ctx.config.demo!.resetMinutes),
+        }
+      : null,
     passkeyWarning: () => orphanedPasskeysWarning(ctx),
     flush: () => {
       ctx.throttle.flush();

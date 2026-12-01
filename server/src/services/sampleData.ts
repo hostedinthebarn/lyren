@@ -13,8 +13,8 @@ import { rankForNewTask } from './rank';
 import type { StatusRow, TagRow } from './rows';
 import { serverToday } from './sql';
 
-type StatusSlot = 'backlog' | 'todo' | 'doing' | 'review' | 'done' | 'cancelled';
-type TagName = 'bug' | 'idea' | 'blocked' | 'quick win';
+export type StatusSlot = 'backlog' | 'todo' | 'doing' | 'review' | 'done' | 'cancelled';
+export type TagName = 'bug' | 'idea' | 'blocked' | 'quick win';
 
 interface SampleTask {
   title: string;
@@ -34,9 +34,11 @@ interface SampleTask {
   comments?: Array<{ body: string; daysAgo: number }>;
   /** day: offset from today (<= 0). */
   worklogs?: Array<{ day: number; minutes: number; note: string }>;
+  /** Titles of tasks of the same project that must finish first (finish-to-start links). */
+  blockedBy?: string[];
 }
 
-interface SampleProject {
+export interface SampleProject {
   key: string;
   name: string;
   description: string;
@@ -298,7 +300,7 @@ const PERSONAL: SampleProject = {
  * transaction. Safe on a non-empty database: existing tags are reused and project keys
  * are made unique.
  */
-export function buildSampleData(db: Db, userId: number, clientToday?: string): void {
+export function buildSampleData(db: Db, userId: number, clientToday?: string, projects: readonly SampleProject[] = [WEB, PERSONAL]): void {
   const nowMs = Date.now();
   const today = clientToday ?? serverToday();
   /** Timestamp `days` days before now, nudged back by `seq` minutes so entries keep their order. */
@@ -334,7 +336,7 @@ export function buildSampleData(db: Db, userId: number, clientToday?: string): v
   }
 
   const projectIds: number[] = [];
-  for (const project of [WEB, PERSONAL]) {
+  for (const project of projects) {
     const created = ago(project.createdDaysAgo);
     const key = uniqueProjectKey(db, project.key);
     const projectId = db.run(
@@ -423,6 +425,7 @@ export function buildSampleData(db: Db, userId: number, clientToday?: string): v
       });
     });
 
+    const taskIdByTitle = new Map<string, number>();
     project.tasks.forEach((t, i) => {
       const statusId = slotStatus[t.status];
       const status = statusById.get(statusId);
@@ -460,6 +463,7 @@ export function buildSampleData(db: Db, userId: number, clientToday?: string): v
           updated,
         },
       ).lastInsertRowid;
+      taskIdByTitle.set(t.title, taskId);
       for (const tag of t.tags ?? []) {
         db.run('INSERT INTO task_tags (task_id, tag_id) VALUES (:taskId, :tagId)', { taskId, tagId: tagIds.get(tag)! });
       }
@@ -520,6 +524,19 @@ export function buildSampleData(db: Db, userId: number, clientToday?: string): v
           action: 'worklog.created',
           data: { minutes: w.minutes, date, note: w.note, title: t.title, ref },
           createdAt: at,
+        });
+      }
+    });
+
+    project.tasks.forEach((t, i) => {
+      for (const title of t.blockedBy ?? []) {
+        const blockerId = taskIdByTitle.get(title);
+        const blockedId = taskIdByTitle.get(t.title);
+        if (blockerId === undefined || blockedId === undefined) throw new Error(`Sample task "${t.title}" waits on unknown task "${title}"`);
+        db.run('INSERT INTO task_links (blocker_id, blocked_id, created_at) VALUES (:blockerId, :blockedId, :at)', {
+          blockerId,
+          blockedId,
+          at: ago(t.createdDaysAgo, i),
         });
       }
     });

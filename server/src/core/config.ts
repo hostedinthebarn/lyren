@@ -20,6 +20,7 @@
 
 import { APP_NAME, SIGNUP_POLICIES, type SignupPolicy } from '@shared/constants';
 import { normalizeEmail } from '@shared/emailAddress';
+import { TOKEN_RE } from './accessToken';
 import type { RuntimeInfo } from './runtime';
 
 export type RuntimeKind = RuntimeInfo['kind'];
@@ -152,6 +153,8 @@ export interface DirectoryConfig {
   passkeys: PasskeyConfig;
   mail: MailConfig;
   quotas: QuotaConfig;
+  /** DEMO_MODE: the public demo instance (docs/demo.md); null when off. */
+  demo: DemoConfig | null;
   /**
    * Configuration that works but is probably not what the operator meant, for the startup log and the
    * admin overview. (The SIGNUP_POLICY one only matters while the directory is created: later the
@@ -218,6 +221,26 @@ export interface MailConfig {
   smtp: SmtpConfig | null;
   /** RESEND_API_KEY, with MAIL_TRANSPORT=resend; null otherwise. */
   resendApiKey: string | null;
+}
+
+/**
+ * The public demo (docs/demo.md): a shared member account whose login is published, one space that is reset
+ * to its seed every hour, and a published access token for MCP clients. Nothing in it is a secret, so the
+ * values come from the instance configuration (variables set at deploy time), never from code.
+ */
+export interface DemoConfig {
+  /** DEMO_EMAIL (default demo@<PUBLIC_URL's host>): the shared member account. */
+  email: string;
+  /** DEMO_PASSWORD (at least 8 characters): shown on the sign-in page. */
+  password: string;
+  /** DEMO_TOKEN: a lyr_pat_ token (lyr_pat_ + 43 characters) the directory accepts for the demo account. */
+  token: string;
+  /** DEMO_SPACE_NAME (default "Demo"). */
+  spaceName: string;
+  /** DEMO_OWNER_EMAIL (default owner@<PUBLIC_URL's host>): the space's owner, whose password nobody knows. */
+  ownerEmail: string;
+  /** DEMO_RESET_MINUTES (default 60, 5-1440): the reset runs at the next multiple of this since midnight UTC. */
+  resetMinutes: number;
 }
 
 /** Instance quotas (§11.4); 0 = no limit. */
@@ -420,6 +443,41 @@ function ehloNameFor(host: string): string {
   return isIpHost(host) ? `[${host}]` : host;
 }
 
+/** DEMO_MODE (docs/demo.md): its accounts, password, token and reset interval; null while off. */
+function demoConfig(vars: ConfigVars, url: URL | null): DemoConfig | null {
+  if (!readBool(vars, 'DEMO_MODE', false)) return null;
+  if (url === null) throw new ConfigError('PUBLIC_URL', 'PUBLIC_URL is required with DEMO_MODE (the demo accounts take its host)');
+  const address = (name: string, given: string | undefined, local: string): string => {
+    if (given !== undefined) return given;
+    const made = normalizeEmail(`${local}@${url.hostname}`);
+    if (!made.ok) throw new ConfigError(name, `${name} is not set and PUBLIC_URL's host does not make an address: set ${name}`);
+    return made.address;
+  };
+  const keyOf = (a: string) => {
+    const n = normalizeEmail(a);
+    return n.ok ? n.key : a;
+  };
+  const password = readSecret(vars, 'DEMO_PASSWORD');
+  if (password === undefined || password.length < 8) {
+    throw new ConfigError('DEMO_PASSWORD', 'DEMO_PASSWORD is required with DEMO_MODE (at least 8 characters)');
+  }
+  const token = readText(vars, 'DEMO_TOKEN');
+  if (token === undefined || !TOKEN_RE.test(token)) {
+    throw new ConfigError('DEMO_TOKEN', 'DEMO_TOKEN is required with DEMO_MODE (lyr_pat_ and 43 letters, digits, - or _)');
+  }
+  const email = address('DEMO_EMAIL', readAddress(vars, 'DEMO_EMAIL'), 'demo');
+  const ownerEmail = address('DEMO_OWNER_EMAIL', readAddress(vars, 'DEMO_OWNER_EMAIL'), 'owner');
+  if (keyOf(email) === keyOf(ownerEmail)) throw new ConfigError('DEMO_OWNER_EMAIL', 'DEMO_OWNER_EMAIL must differ from DEMO_EMAIL');
+  return {
+    email,
+    password,
+    token,
+    ownerEmail,
+    spaceName: readName(vars, 'DEMO_SPACE_NAME', 'Demo'),
+    resetMinutes: readInt(vars, 'DEMO_RESET_MINUTES', 60, 1440, 5),
+  };
+}
+
 /** Mail (§5.10.1): what the chosen transport needs, checked at startup. */
 function mailConfig(vars: ConfigVars, runtime: RuntimeKind, url: URL | null, instanceName: string): MailConfig {
   const transport = readChoice(vars, 'MAIL_TRANSPORT', MAIL_TRANSPORTS, 'log');
@@ -604,6 +662,7 @@ export function parseAppConfig(vars: ConfigVars, runtime: RuntimeKind): AppConfi
     spaceDeleteGraceDays: readInt(vars, 'SPACE_DELETE_GRACE_DAYS', 7, 365, 0),
     passkeys: passkeyConfig(vars, url, instanceName),
     mail,
+    demo: demoConfig(vars, url),
     quotas: {
       maxSpacesPerUser: limit('MAX_SPACES_PER_USER', defaults.maxSpacesPerUser),
       spacesCreatedPerDay: limit('SPACES_CREATED_PER_DAY', defaults.spacesCreatedPerDay),

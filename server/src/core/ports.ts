@@ -143,7 +143,8 @@ export interface SpaceInit {
   name: string;
   owner: MirrorProfile;
   syncVersion: number;
-  sampleData: { today?: string } | null;
+  /** Sample data for the new space: `demo` seeds the public demo's content (server/src/demo/seed.ts) instead. */
+  sampleData: { today?: string; demo?: boolean } | null;
 }
 
 export interface SpaceAdminClient {
@@ -151,6 +152,8 @@ export interface SpaceAdminClient {
   init(init: SpaceInit): Promise<void>;
   /** Drop the auth cache and force a sync on the next request. */
   invalidate(spaceId: string): Promise<void>;
+  /** Empty the space's database and create it again from `init` (the demo's hourly reset). */
+  reset(init: SpaceInit): Promise<void>;
   /** Delete all data; idempotent. */
   destroy(spaceId: string): Promise<void>;
   stats(spaceId: string): Promise<{ bytes: number; tasks: number } | null>;

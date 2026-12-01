@@ -38,10 +38,12 @@ export const APP_VARIABLES = [
   'INVITATIONS_PER_DAY',
   ...['BODY_LIMIT', 'IMPORT_BODY_LIMIT', 'IMPORT_MAX_JSON_VALUES', 'IMPORT_MAX_ROW_WRITES', 'IMPORT_DAILY_ROW_WRITES'],
   ...['SPACE_DAILY_ROW_WRITES', 'SPACE_MAX_BYTES', 'LOG_REQUESTS'],
+  // The public demo (docs/demo.md): its password and token are published on the sign-in page, so they are variables.
+  ...['DEMO_MODE', 'DEMO_EMAIL', 'DEMO_PASSWORD', 'DEMO_TOKEN', 'DEMO_SPACE_NAME', 'DEMO_OWNER_EMAIL', 'DEMO_RESET_MINUTES'],
 ];
 
 /** The variables config.ts reads with readBool, which takes anything but 1, true, yes or on for false. */
-export const BOOLEAN_VARIABLES = ['LOG_REQUESTS'];
+export const BOOLEAN_VARIABLES = ['LOG_REQUESTS', 'DEMO_MODE'];
 
 /** What readBool reads as true and as false (any case, trimmed): the only values of BOOLEAN_VARIABLES. */
 const BOOLEAN_SPELLINGS = ['1', 'true', 'yes', 'on', '0', 'false', 'no', 'off'];

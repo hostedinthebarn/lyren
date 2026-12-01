@@ -39,6 +39,7 @@ describe('the directory app on DoDb', () => {
         init: async (init) => {
           inits.push(init);
         },
+        reset: async () => {},
         invalidate: async () => {},
         destroy: async () => {},
         stats: async () => null,

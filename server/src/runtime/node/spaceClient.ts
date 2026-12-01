@@ -66,6 +66,10 @@ export class NodeSpaceClient implements SpaceHostClient, SpaceAdminClient {
     return this.store.destroy(spaceId);
   }
 
+  reset(init: SpaceInit): Promise<void> {
+    return this.store.reset(init);
+  }
+
   stats(spaceId: string): Promise<{ bytes: number; tasks: number } | null> {
     return this.store.stats(spaceId);
   }

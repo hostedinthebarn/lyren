@@ -43,6 +43,8 @@ import { unavailableMessage } from './objects';
 export { DirectoryDO } from './directoryDo';
 export { SpaceDO } from './spaceDo';
 
+const DEMO_HIDDEN_TOOLS: ReadonlySet<string> = new Set(['delete_task']);
+
 /** §10.2 step 10: an object that cannot be reached (overloaded, reset, a platform limit). */
 const UNREACHABLE_MESSAGE = 'Lyren Plan is temporarily unavailable. Try again in a minute.';
 
@@ -103,7 +105,15 @@ async function serveApi(request: Request, env: Env, url: URL, config: AppConfig)
   let reach: () => Promise<Response>;
   if (target.kind === 'mcp') {
     if (token === null) throw unauthorized();
-    const deps = gatewayMcpDeps({ request, token, meta, directory: new DoDirectoryClient(env), spaces: new DoSpaceHostClient(env) });
+    const deps = gatewayMcpDeps({
+      request,
+      token,
+      meta,
+      directory: new DoDirectoryClient(env),
+      spaces: new DoSpaceHostClient(env),
+      // The public demo hides the one tool a visitor could use to empty the space (docs/demo.md).
+      hiddenTools: config.directory.demo ? DEMO_HIDDEN_TOOLS : undefined,
+    });
     reach = () => serveMcp(request, deps);
   } else if (target.kind === 'space') {
     const spaceId = requireSpaceId(target);

@@ -98,6 +98,20 @@ export class SpaceDO extends DurableObject<Env> {
     if (!this.host) this.open();
   }
 
+  /**
+   * Empties the object and creates the space again from `init` (the demo's hourly reset, docs/demo.md): the
+   * host is dropped first, so no request runs on a half-empty database.
+   */
+  async reset(init: SpaceInit): Promise<void> {
+    if (this.unavailable) throw new Error(this.unavailable.message);
+    if (init.spaceId !== this.spaceId) throw new Error(`This object holds space ${this.spaceId}, not ${init.spaceId}`);
+    this.host = null;
+    this.cache?.clear();
+    await this.ctx.storage.deleteAll();
+    initSpaceDb(this.db, init);
+    this.open();
+  }
+
   /** Drops the auth cache and makes the next request sync the users mirror. */
   async invalidate(): Promise<void> {
     if (this.host) this.host.invalidate();

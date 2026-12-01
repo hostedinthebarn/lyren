@@ -200,6 +200,23 @@ describe('SpaceDO', () => {
     await env.SPACES.getByName(id).destroy();
   });
 
+  it('reset empties the object and creates the space again from the demo seed, and it keeps serving', async () => {
+    const id = await newSpace('Demo');
+    await owner.post(`/api/s/${id}/tags`, { name: 'vandal' });
+    const init = { spaceId: id, name: 'Demo', owner: { userId: ownerId, displayName: 'Owner', email: null }, syncVersion: 0, sampleData: { demo: true } };
+    await env.SPACES.getByName(id).reset(init);
+    const stats = await env.SPACES.getByName(id).stats();
+    expect(stats?.tasks).toBeGreaterThan(10);
+    // The space answers again at once; the visitor's tag is gone and the seed's are there.
+    const tags = await owner.get<TagDTO[]>(`/api/s/${id}/tags`);
+    expect(tags.status).toBe(200);
+    expect(tags.body.map((t) => t.name)).not.toContain('vandal');
+    expect(tags.body.map((t) => t.name)).toContain('quick win');
+    // A reset is repeatable.
+    await env.SPACES.getByName(id).reset(init);
+    expect((await env.SPACES.getByName(id).stats())?.tasks).toBe(stats?.tasks);
+  });
+
   it('a database from a newer build answers 503 with what to do; any other failure with its reason', async () => {
     const id = await newSpace('Rolled back');
     const read = () => answer(SELF.fetch(`${ORIGIN}/api/s/${id}/tags`, { headers: { Cookie: owner.cookieHeader() } }));

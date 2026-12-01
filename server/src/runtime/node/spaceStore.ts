@@ -193,6 +193,12 @@ export class NodeSpaceStore implements SpaceAdminClient {
     }
   }
 
+  /** Empty the space and create it again from `init` (the demo's hourly reset). */
+  async reset(init: SpaceInit): Promise<void> {
+    await this.destroy(init.spaceId);
+    await this.init(init);
+  }
+
   async invalidate(spaceId: string): Promise<void> {
     this.open.get(spaceId)?.host.invalidate();
     for (const evicted of this.draining) if (evicted.id === spaceId) evicted.host.invalidate();
