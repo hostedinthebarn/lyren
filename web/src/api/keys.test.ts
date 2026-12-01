@@ -29,6 +29,9 @@ const spaceKeys = (sid: string): ReadonlyArray<readonly unknown[]> => [
   qk.dashboard(sid, '2026-10-18', 1),
   qk.searchAll(sid),
   qk.search(sid, 'x|10'),
+  qk.prioritizeAll(sid),
+  qk.prioritizeSets(sid),
+  qk.prioritizeSet(sid, 1, 'next'),
 ];
 
 describe('qk', () => {

@@ -17,6 +17,7 @@ import { BlockedLabel, CommentCountLabel, DueDateLabel, DurationLabel, EstimateL
 import { taskItemPropsEqual } from './memoCompare';
 import { isOpenClick, OPEN_TASK_PROPS, stopCardEvents } from './openClick';
 import { Pill } from './Pill';
+import { PriorityRankBadge } from './PriorityRankBadge';
 import { PriorityIcon } from './PriorityIcon';
 import { StatusIcon } from './StatusIcon';
 import { TaskActionsMenu } from './TaskActionsMenu';
@@ -95,6 +96,7 @@ const TaskCardImpl = forwardRef<HTMLDivElement, TaskCardProps>(function TaskCard
         closed={closed !== null}
       />
     ),
+    task.priorityRank !== null && <PriorityRankBadge key="priorityRank" rank={task.priorityRank} setId={task.prioritySetId} />,
     closed === null && task.blockedBy.length > 0 && <BlockedLabel key="blocked" count={task.blockedBy.length} />,
     f.startDate && <StartDateLabel key="start" date={task.startDate} today={today} />,
     f.estimate && <EstimateLabel key="estimate" value={task.estimate} unit={lookups.settings.estimateUnit} />,

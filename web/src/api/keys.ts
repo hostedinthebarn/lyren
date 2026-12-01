@@ -31,6 +31,8 @@
 //   ['space',id,'worklogs',params]            WorklogReportDTO
 //   ['space',id,'dashboard',today,weekStart]  DashboardDTO
 //   ['space',id,'search',q]                   SearchResultDTO
+//   ['space',id,'prioritize','sets']          PrioritizeSetDTO[] (the set names the cards show)
+//   ['space',id,'prioritize','set',setId,'next'|'choices'|'result']   one set's question loop (HL-6)
 
 import type { Query, QueryClient } from '@tanstack/react-query';
 import type { TaskQueryInput, WorklogReportQuery } from '@shared/schemas';
@@ -78,6 +80,10 @@ export const qk = {
     ['space', spaceId, 'dashboard', today, weekStartsOn, assignees] as const,
   searchAll: (spaceId: string) => ['space', spaceId, 'search'] as const,
   search: (spaceId: string, q: string) => ['space', spaceId, 'search', q] as const,
+  prioritizeAll: (spaceId: string) => ['space', spaceId, 'prioritize'] as const,
+  prioritizeSets: (spaceId: string) => ['space', spaceId, 'prioritize', 'sets'] as const,
+  prioritizeSet: (spaceId: string, setId: number, what: 'next' | 'choices' | 'result') =>
+    ['space', spaceId, 'prioritize', 'set', setId, what] as const,
 };
 
 /** The space a query key belongs to (['space', id, …]), or null for the directory's keys. */
