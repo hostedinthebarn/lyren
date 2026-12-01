@@ -286,6 +286,20 @@ export function FilterEditor({ value, onChange, scopeProjectId, archiveControls 
         )}
       </div>
       <MultiField<number> label="Without tags" noun="tag" options={tags} value={value.excludeTagIds} onChange={(excludeTagIds) => set({ excludeTagIds })} anyLabel="None excluded" />
+      <Field label="Priority rank">
+        <SegmentedControl<'any' | 'has' | 'none'>
+          aria-label="Priority rank"
+          size="sm"
+          fullWidth
+          value={value.hasPriorityRank === undefined ? 'any' : value.hasPriorityRank ? 'has' : 'none'}
+          onChange={(v) => set({ hasPriorityRank: v === 'any' ? undefined : v === 'has' })}
+          options={[
+            { value: 'any', label: 'Any' },
+            { value: 'has', label: 'Ranked' },
+            { value: 'none', label: 'Not ranked' },
+          ]}
+        />
+      </Field>
       <SearchField id={`${idPrefix}-search`} value={value.search ?? ''} onChange={(search) => set({ search })} />
       <ClosedField id={`${idPrefix}-closed`} value={value.closedWithinDays} onChange={(closedWithinDays) => set({ closedWithinDays })} />
       {archiveControls && (
