@@ -18,6 +18,8 @@ import {
   epicUpdateInput,
   milestoneCreateInput,
   milestoneUpdateInput,
+  prioritizeChoiceInput,
+  prioritizeSetCreateInput,
   projectCreateInput,
   projectUpdateInput,
   rebaselineInput,
@@ -327,6 +329,62 @@ const TOOLS: Tool[] = [
     params: { id: idParam('The epic id') },
     body: epicUpdateInput,
     run: call('PATCH', (a) => `/api/epics/${intOf(a, 'id')}`, (a) => rest(a, 'id')),
+  },
+  {
+    name: 'prioritize_create_set',
+    description:
+      'Start a pairwise ranking interview: a set of tasks to put in order by asking "which comes first?" one pair at a time. ' +
+      'Arguments: space, name (optional) and scope, which is one of {type: "project", projectId}, {type: "epic", epicId} ' +
+      '(the open, unarchived tasks of it) or {type: "tasks", taskIds} (2 to 60 tasks). More than 60 is an error, never a quiet subset. ' +
+      'Returns the set (id, itemCount). Then call prioritize_next_pair with its id. A set cannot be deleted, so make one only when ' +
+      'the person has agreed to the interview, and finish or reuse it (prioritize_result) rather than starting a second.',
+    body: prioritizeSetCreateInput,
+    run: call('POST', () => '/api/prioritize/sets', (a) => rest(a)),
+  },
+  {
+    name: 'prioritize_next_pair',
+    description:
+      'The next pair to ask in a ranking set: {pair: [taskA, taskB], done, answered}, where each task has taskId, ref and title. ' +
+      'Interview protocol: put the two tasks to the person (Gary) in plain words, one pair at a time, and never answer for them. ' +
+      'Offer three answers: the first, the second, or equal (a tie). Say how many pairs are answered. ' +
+      'Then call prioritize_record_choice. When done is true there are no more questions: call prioritize_result, show the order, ' +
+      'and tell the person to confirm it in the Lyren web app (there is no confirm tool, and nothing changes on the tasks until they do). ' +
+      'Arguments: space, setId.',
+    params: { setId: idParam('The set id from prioritize_create_set') },
+    run: call('GET', (a) => `/api/prioritize/sets/${intOf(a, 'setId')}/next`),
+  },
+  {
+    name: 'prioritize_record_choice',
+    description:
+      "Record the person's answer to one pair, then return the next pair (the same payload as prioritize_next_pair, so the " +
+      'loop is one call per answer). Arguments: space, setId, a and b (the two taskIds as asked) and winner: a, b, or null for a tie. ' +
+      'Only record what the person said. Answering a pair again replaces the earlier answer; prioritize_undo removes one.',
+    params: { setId: idParam('The set id') },
+    body: prioritizeChoiceInput,
+    run: async (args, deps) => {
+      const space = spaceOf(args);
+      const setId = intOf(args, 'setId');
+      const recorded = await deps.callSpace(space, 'POST', `/api/prioritize/sets/${setId}/choices`, rest(args, 'setId'));
+      if (recorded.status < 200 || recorded.status >= 300) return fromResponse(recorded);
+      return fromResponse(await deps.callSpace(space, 'GET', `/api/prioritize/sets/${setId}/next`));
+    },
+  },
+  {
+    name: 'prioritize_undo',
+    description:
+      'Remove the answer to one pair (a and b are the two taskIds), so it is asked again. 404 if that pair was not answered. ' +
+      'Arguments: space, setId, a, b. Then call prioritize_next_pair.',
+    params: { setId: idParam('The set id'), a: idParam('One task id of the pair'), b: idParam('The other task id of the pair') },
+    run: call('DELETE', (a) => `/api/prioritize/sets/${intOf(a, 'setId')}/choices/${intOf(a, 'a')}/${intOf(a, 'b')}`),
+  },
+  {
+    name: 'prioritize_result',
+    description:
+      'The order so far for a ranking set: the set, done, and items by position (1 = most important) with wins, losses and ties. ' +
+      'Read-only: it changes no task. Confirming (which writes priority_rank on the tasks) is for an admin in the Lyren web app only; ' +
+      'there is no tool for it. Arguments: space, setId.',
+    params: { setId: idParam('The set id') },
+    run: call('GET', (a) => `/api/prioritize/sets/${intOf(a, 'setId')}/result`),
   },
   {
     name: 'list_tags',

@@ -287,6 +287,65 @@ describe('the MCP endpoint (POST /api/mcp)', () => {
     expect((await tool('update_task', { id: task.id, title: 'Renamed' })).isError).toBe(false);
   });
 
+  it('runs a pairwise ranking interview through the prioritize tools, with no way to confirm', async () => {
+    const { issue, call, owner, projectId } = await setup();
+    const token = issue();
+    const tool = async (name: string, args: Record<string, unknown>) => {
+      const res = await call(token, 'POST', '/api/mcp', rpc(1, 'tools/call', { name, arguments: { space: owner.spaceId, ...args } }));
+      const r = res.body.result as { content: Array<{ text: string }>; isError: boolean };
+      return { isError: r.isError, data: r.isError ? r.content[0]!.text : JSON.parse(r.content[0]!.text) };
+    };
+    const list = await call(token, 'POST', '/api/mcp', rpc(2, 'tools/list'));
+    const names = (list.body.result.tools as Array<{ name: string }>).map((t) => t.name);
+    expect(names.filter((n) => n.startsWith('prioritize_')).sort()).toEqual([
+      'prioritize_create_set',
+      'prioritize_next_pair',
+      'prioritize_record_choice',
+      'prioritize_result',
+      'prioritize_undo',
+    ]);
+    expect(names.some((n) => /confirm/.test(n))).toBe(false);
+
+    const ids: number[] = [];
+    for (let i = 0; i < 5; i++) ids.push((await tool('create_task', { projectId, title: `T${i}` })).data.id);
+    const set = await tool('prioritize_create_set', { name: 'Dry run', scope: { type: 'tasks', taskIds: ids } });
+    expect(set.isError).toBe(false);
+    expect(set.data).toMatchObject({ itemCount: 5, answered: 0 });
+    const setId = set.data.id as number;
+
+    // The person's order is the creation order: the lower index always wins.
+    let next = (await tool('prioritize_next_pair', { setId })).data;
+    let guard = 0;
+    let first: { a: number; b: number } | null = null;
+    while (!next.done && guard++ < 30) {
+      const [a, b] = next.pair as Array<{ taskId: number }>;
+      first ??= { a: a!.taskId, b: b!.taskId };
+      const winner = ids.indexOf(a!.taskId) < ids.indexOf(b!.taskId) ? a!.taskId : b!.taskId;
+      const rec = await tool('prioritize_record_choice', { setId, a: a!.taskId, b: b!.taskId, winner });
+      expect(rec.isError).toBe(false);
+      next = rec.data;
+    }
+    expect(next).toMatchObject({ done: true, pair: null });
+
+    const result = (await tool('prioritize_result', { setId })).data;
+    expect(result.done).toBe(true);
+    expect(result.items.map((i: { taskId: number }) => i.taskId)).toEqual(ids);
+
+    // A re-answer replaces the earlier one, and an undo makes the pair askable again.
+    const { a, b } = first!;
+    expect((await tool('prioritize_record_choice', { setId, a, b, winner: null })).isError).toBe(false);
+    expect((await tool('prioritize_undo', { setId, a, b })).isError).toBe(false);
+    expect((await tool('prioritize_undo', { setId, a, b })).isError).toBe(true);
+    expect((await tool('prioritize_next_pair', { setId })).data.done).toBe(false);
+
+    // Unknown arguments are refused, and nothing reached the tasks.
+    const bad = await tool('prioritize_next_pair', { setId, confirm: true });
+    expect(bad.isError).toBe(true);
+    expect(bad.data).toMatch(/doesn't take confirm/);
+    for (const id of ids) expect((await tool('get_task', { id })).data.priorityRank).toBeNull();
+    expect((await call(token, 'POST', `/api/s/${owner.spaceId}/prioritize/sets/${setId}/confirm`, {})).status).toBe(403);
+  });
+
   it("applies the token's role: a viewer token's writes are tool errors", async () => {
     const { issue, call, owner, projectId } = await setup();
     const viewer = issue({ role: 'viewer' });
