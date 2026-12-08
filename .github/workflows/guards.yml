@@ -83,9 +83,18 @@ jobs:
   deploy-payload:
     name: Deploy payload
     needs: payload-build
+    # GEN-392: run even when the build fails, so a failed build fails this required check instead of
+    # skipping it (GitHub counts a skipped required check as passing). Same as project-template#2.
+    if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
+      - name: The build must have succeeded
+        if: needs.payload-build.result != 'success'
+        env: { RESULT: '${{ needs.payload-build.result }}' }
+        run: |
+          echo "::error::Build payload did not succeed ($RESULT)"
+          exit 1
       # Only git objects are read from this checkout; nothing from the PR is executed in this job.
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with: { fetch-depth: 0, persist-credentials: false }
