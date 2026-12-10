@@ -143,7 +143,7 @@ export async function ensureDemo(ctx: DirectoryContext): Promise<SpaceRow> {
   return findSpace(db, space.public_id) ?? space;
 }
 
-/** Wipe the demo space and seed it again. Sessions and the token stay; everything in the space goes. */
+/** Wipe the demo space and seed it again, and sign the shared account out everywhere. The token stays. */
 export async function resetDemo(ctx: DirectoryContext): Promise<void> {
   const space = await ensureDemo(ctx);
   const owner = ctx.db.get<UserRow>('SELECT * FROM users WHERE id = :id', { id: space.created_by });
@@ -157,6 +157,10 @@ export async function resetDemo(ctx: DirectoryContext): Promise<void> {
     sampleData: { demo: true },
   };
   await ctx.deps.spaces.reset(init);
+  // Whoever is signed in as the shared account starts again from the sign-in page, on the new data.
+  const email = normalizeEmail(demoOf(ctx).email);
+  const member = email.ok ? findUserByEmailKey(ctx.db, email.key) : null;
+  if (member) ctx.db.run('DELETE FROM sessions WHERE user_id = :id', { id: member.id });
 }
 
 /** The next reset's time: the next multiple of `minutes` since midnight UTC (so the hourly one is on the hour). */

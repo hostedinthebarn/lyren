@@ -136,6 +136,18 @@ describe('ensure and reset', () => {
     expect(reset[0]!.init!.owner.email).toBe('owner@demo.example.org');
   });
 
+  it('ends the shared account’s sessions on a reset', async () => {
+    const h = demoHarness();
+    await h.service.demo!.ensure();
+    const visitor = h.client();
+    expect((await visitor.post('/api/auth/login', { identifier: 'demo@demo.example.org', password: 'open sesame' })).status).toBe(200);
+    expect((await visitor.get('/api/account')).status).toBe(200);
+    await h.service.demo!.reset();
+    expect((await visitor.get('/api/account')).status).toBe(401);
+    // It can sign in again at once.
+    expect((await visitor.post('/api/auth/login', { identifier: 'demo@demo.example.org', password: 'open sesame' })).status).toBe(200);
+  });
+
   it('has no demo service when DEMO_MODE is off', () => {
     expect(createDirectoryHarness({ runtime: 'cloudflare' }).service.demo).toBeNull();
   });

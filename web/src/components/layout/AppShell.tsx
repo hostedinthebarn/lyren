@@ -13,6 +13,7 @@ import { useAppEvent } from '../../lib/events';
 import { useIsMobile } from '../../lib/hooks';
 import { TaskActionsHost } from '../domain/TaskActionsHost';
 import { ConfirmHost } from '../ui/ConfirmDialog';
+import { DemoBanner } from './DemoBanner';
 import { MobileNav } from './MobileNav';
 import { OfflineBanner } from './OfflineBanner';
 import { CreditLine } from './CreditLine';
@@ -27,7 +28,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const location = useLocation();
   const online = useOnline();
   // Set only by the single-file desktop app.
-  const desktop = useAuthStatus().data?.desktop;
+  const status = useAuthStatus().data;
+  const desktop = status?.desktop;
   const [collapsed, setCollapsed] = usePersistentState('lyren.sidebar.collapsed', false, isBoolean);
   const [navOpen, setNavOpen] = useState(false);
   const [fullBleed, setFullBleed] = useState(0);
@@ -75,6 +77,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       >
         Skip to content
       </a>
+      <DemoBanner demo={status?.instance.demo} />
       <div className="flex min-h-full">
         {!isMobile && <Sidebar collapsed={collapsed} onToggleCollapsed={toggleCollapsed} />}
         <main

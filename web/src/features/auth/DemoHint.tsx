@@ -24,7 +24,8 @@ export function DemoHint({ demo }: { demo: DemoInfoDTO }) {
         <summary className="cursor-pointer">Connect an AI assistant</summary>
         <p className="mt-1">
           Add a custom connector (remote MCP) with the URL <code className="break-all">{mcpUrl}</code> and the request header{' '}
-          <code className="break-all">Authorization: Bearer {demo.token}</code>.
+          <code>Authorization</code> with the value <code>Bearer</code> (a space after it) and then{' '}
+          <code className="break-all">{demo.token}</code>.
         </p>
       </details>
     </FormNotice>

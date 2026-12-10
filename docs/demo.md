@@ -8,6 +8,7 @@ A demo instance is an ordinary Lyren Plan Worker with `DEMO_MODE` on. It shows t
 - One shared `member` account. It can read and change tasks in the demo space. It cannot change the account, the members, the space or the instance: every other write to the directory is refused with 403 (signing out and display preferences still work).
 - Three fictional projects (an online store launch, a spring campaign, a warehouse move) with milestones, epics, tasks that wait on each other, comments and worklogs.
 - The MCP tool `delete_task` is hidden.
+- Every signed-in page carries a banner: "Demo data, resets every hour; don't enter personal information." It shows only while `DEMO_MODE` is on.
 
 An owner account (instance administrator) owns the space. Its password is random and unknown, and its sessions are deleted, so nobody signs in as it.
 
@@ -26,11 +27,11 @@ Keep passkeys off (leave `WEBAUTHN_RP_ID` out), and mail on `log`.
 
 ## The reset
 
-The directory object keeps one alarm, aligned to the clock (every `DEMO_RESET_MINUTES` since midnight UTC). Each time it fires, the space's database is emptied and built again from the seed, and the shared account and token are put back as configured (a changed password, extra tokens and a revoked token are repaired too). The same repair runs when the Worker starts. A failed reset is logged and tried again at the next alarm; the usual maintenance runs after it either way. Sessions are not ended by a reset.
+The directory object keeps one alarm, aligned to the clock (every `DEMO_RESET_MINUTES` since midnight UTC). Each time it fires, the space's database is emptied and built again from the seed, and the shared account and token are put back as configured (a changed password, extra tokens and a revoked token are repaired too). The same repair runs when the Worker starts. A failed reset is logged and tried again at the next alarm; the usual maintenance runs after it either way. The shared account's sessions are ended by a reset too, so a visitor signs in again on the new data.
 
 ## Connecting claude.ai
 
-Settings, Connectors, Add custom connector. URL: `https://<host>/api/mcp`. Open the advanced or request headers field and add `Authorization: Bearer <DEMO_TOKEN>`. The sign-in page shows both.
+Settings, Connectors, Add custom connector. URL: `https://<host>/api/mcp`. Open the advanced or request headers field and add the header `Authorization`, with the word `Bearer`, a space and the value of `DEMO_TOKEN` as its value. The sign-in page shows both.
 
 ## Limits on the Free plan
 
