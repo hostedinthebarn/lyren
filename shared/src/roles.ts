@@ -103,6 +103,8 @@ export interface SpacePermissions {
   /** Delete the space, and restore it within the grace period. */
   deleteSpace: boolean;
   rename: boolean;
+  /** Confirm a pairwise prioritization onto the tasks' priority_rank (members may answer the pairs; HL-5, HL-6). */
+  prioritizeApply: boolean;
 }
 
 /** What `role` may do in a space (the matrix of §6.2; every role reads everything). */
@@ -123,5 +125,6 @@ export function spacePermissions(role: SpaceRole): SpacePermissions {
     importReplace: owner,
     deleteSpace: owner,
     rename: owner,
+    prioritizeApply: admin,
   };
 }

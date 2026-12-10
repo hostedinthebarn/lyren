@@ -29,11 +29,20 @@ const spaceKeys = (sid: string): ReadonlyArray<readonly unknown[]> => [
   qk.dashboard(sid, '2026-10-18', 1),
   qk.searchAll(sid),
   qk.search(sid, 'x|10'),
+  qk.prioritizeAll(sid),
+  qk.prioritizeSets(sid),
+  qk.prioritizeSet(sid, 1, 'next'),
 ];
 
 describe('qk', () => {
   it('starts every key of a space with [space, id]', () => {
     for (const key of spaceKeys(A)) {
+      expect(key.slice(0, 2)).toEqual(['space', A]);
+      expect(spaceOfKey(key)).toBe(A);
+    }
+    // One factory, three keys (next, choices, result): the list above has one per factory, so the rest are here.
+    for (const what of ['choices', 'result'] as const) {
+      const key = qk.prioritizeSet(A, 1, what);
       expect(key.slice(0, 2)).toEqual(['space', A]);
       expect(spaceOfKey(key)).toBe(A);
     }

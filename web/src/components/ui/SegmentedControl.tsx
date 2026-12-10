@@ -78,7 +78,8 @@ export function SegmentedControl<T extends string>({
             className={clsx(
               'inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md px-2.5 font-medium transition-colors duration-150',
               'focus-visible:outline-offset-0 disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0',
-              size === 'sm' ? 'h-9 text-[13px] md:h-7' : 'h-9 text-sm md:h-8',
+              // 40px touch target on phones, denser from md up (as Button).
+              size === 'sm' ? 'h-10 text-[13px] md:h-7' : 'h-10 text-sm md:h-8',
               fullWidth && 'flex-1',
               checked ? 'bg-surface text-fg shadow-card' : 'text-fg-muted hover:text-fg',
               disabled && checked && 'disabled:opacity-100',
