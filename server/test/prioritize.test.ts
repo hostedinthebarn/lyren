@@ -76,8 +76,10 @@ describe('/api/prioritize', () => {
     expect([after.priorityRank, after.prioritySetId]).toEqual([before.priorityRank, before.prioritySetId]);
 
     // A full-task write (what a stale client might send) can't set them either.
-    await owner.client.patch(`/api/tasks/${ids[0]}`, { priorityRank: 99, prioritySetId: 12345, position: 'top' });
+    const full = await owner.client.patch(`/api/tasks/${ids[0]}`, { priorityRank: 99, prioritySetId: 12345, position: 'top' });
+    expect(full.status, JSON.stringify(full.body)).toBe(200);
     const again = (await read()).find((t) => t.id === ids[0])!;
+    expect(again.rank).not.toBe(after.rank);
     expect([again.priorityRank, again.prioritySetId]).toEqual([before.priorityRank, before.prioritySetId]);
   });
 

@@ -154,8 +154,16 @@ function SelectStep({
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 text-sm">
           <span className="font-medium">Tasks to rank</span>
-          <span className="tabular-nums text-fg-muted" data-testid="prioritize-count">
-            {chosen.length} of {tasks.length} selected
+          <span className="flex items-center gap-2">
+            <span className="tabular-nums text-fg-muted" data-testid="prioritize-count">
+              {chosen.length} of {tasks.length} selected
+            </span>
+            {tasks.length > 0 && (
+              // Every task starts ticked, so a long list must be clearable in one go (a set holds 40 at most).
+              <Button size="sm" variant="ghost" onClick={() => setOff(new Set(chosen.length > 0 ? tasks.map((t) => t.id) : []))}>
+                {chosen.length > 0 ? 'Select none' : 'Select all'}
+              </Button>
+            )}
           </span>
         </div>
         {query.isLoading ? (
