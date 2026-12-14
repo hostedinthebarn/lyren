@@ -15,6 +15,8 @@ export { buildTaskActionItems, type ExtraMenuItems, type TaskActionItemsOptions 
 
 // Icons and labels
 export { StatusIcon, type StatusIconProps, type StatusLike } from './StatusIcon';
+export { PriorityRankBadge } from './PriorityRankBadge';
+export { rankBadgeText } from './priorityRank';
 export { PriorityIcon, priorityColor, priorityLabel, type PriorityIconProps } from './PriorityIcon';
 export {
   EpicBadge,

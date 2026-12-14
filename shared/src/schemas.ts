@@ -819,6 +819,12 @@ export type ResetPasskeyInput = z.input<typeof resetPasskeyInput>;
 /** The most tasks one set holds: a pairwise ranking of more is tedious (about n·log₂ n questions). */
 export const PRIORITIZE_MAX_ITEMS = 60;
 
+/**
+ * The most tasks the Prioritize screen starts a set with (Gary, 2026-12-01): over it the screen asks for a
+ * narrower selection. Lower than the server's limit, which stays as the backstop. The one place this number lives.
+ */
+export const PRIORITIZE_UI_MAX_ITEMS = 40;
+
 /** What a set is made of: the open tasks of a project, of an epic, or exactly these tasks. */
 export const prioritizeScopeSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('project'), projectId: idSchema }),

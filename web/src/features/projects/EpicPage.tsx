@@ -1,7 +1,8 @@
 // /projects/:projectId/epics/:epicId — inline-editable name/description, status, milestone,
 // color, dates, progress and the epic's tasks grouped by status.
 
-import { useRef } from 'react';
+import { ListOrdered } from 'lucide-react';
+import { useRef, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router';
 import { LIMITS } from '@shared/constants';
 import type { EpicDTO, ProjectDTO } from '@shared/types';
@@ -10,10 +11,11 @@ import { useSpace, useSpaceId, useSpacePath } from '../../app/space';
 import { DatePicker, MilestonePicker, PropertyButton } from '../../components/domain';
 import { Page } from '../../components/layout/Page';
 import { PageHeader } from '../../components/layout/PageHeader';
-import { Card, ColorPicker, InlineEdit, Popover, type MenuItem } from '../../components/ui';
+import { Button, Card, ColorPicker, InlineEdit, Popover, type MenuItem } from '../../components/ui';
 import { formatDate, isoToLocalDate } from '../../lib/format';
 import { useDocumentTitle } from '../../lib/hooks';
 import { epicUrl, milestoneUrl, projectUrl } from '../../lib/taskLinks';
+import { PrioritizeDialog } from '../prioritize/PrioritizeDialog';
 import { TaskList } from '../tasks/TaskList';
 import { EditableMarkdown } from './EditableMarkdown';
 import { EntityNotFound, ProgressPanel, PropertyList, PropertyRow, SidePanel } from './EntityPageParts';
@@ -52,6 +54,7 @@ function EpicView({ project, epic: e, deletingRef }: { project: ProjectDTO; epic
   const milestone = e.milestoneId === null ? undefined : milestoneById.get(e.milestoneId);
   const milestones = milestonesByProject.get(project.id) ?? [];
   const closed = isEpicClosed(e.status);
+  const [prioritizeOpen, setPrioritizeOpen] = useState(false);
 
   const setMilestone = (milestoneId: number | null) => {
     if (milestoneId === e.milestoneId) return;
@@ -180,9 +183,16 @@ function EpicView({ project, epic: e, deletingRef }: { project: ProjectDTO; epic
               />
             </Card>
             <section aria-labelledby="epic-tasks" className="flex flex-col gap-3">
-              <h2 id="epic-tasks" className="text-[15px] font-semibold text-fg">
-                Tasks
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 id="epic-tasks" className="text-[15px] font-semibold text-fg">
+                  Tasks
+                </h2>
+                {write && (
+                  <Button size="sm" icon={<ListOrdered />} onClick={() => setPrioritizeOpen(true)}>
+                    Prioritize
+                  </Button>
+                )}
+              </div>
               <TaskList
                 filter={{ projectIds: [project.id], epicIds: [e.id] }}
                 groupBy="status"
@@ -195,6 +205,7 @@ function EpicView({ project, epic: e, deletingRef }: { project: ProjectDTO; epic
         </div>
       </div>
       {dialogs.dialogs}
+      {prioritizeOpen && <PrioritizeDialog open onClose={() => setPrioritizeOpen(false)} scope={{ projectId: project.id, epicId: e.id, label: e.name }} />}
     </Page>
   );
 }

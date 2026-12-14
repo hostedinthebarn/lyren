@@ -63,6 +63,8 @@ describe('spacePermissions (§6.2)', () => {
     importReplace: [false, false, false, true],
     deleteSpace: [false, false, false, true],
     rename: [false, false, false, true],
+    // Applying a pairwise prioritization writes priority_rank (the confirm route's admin gate).
+    prioritizeApply: [false, false, true, true],
   };
 
   it.each([viewer, member, admin, owner])('%s', (role) => {
