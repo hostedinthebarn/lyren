@@ -345,7 +345,7 @@ const TOOLS: Tool[] = [
     name: 'prioritize_next_pair',
     description:
       'The next pair to ask in a ranking set: {pair: [taskA, taskB], done, answered}, where each task has taskId, ref and title. ' +
-      'Interview protocol: put the two tasks to the person (Gary) in plain words, one pair at a time, and never answer for them. ' +
+      'Interview protocol: put the two tasks to the person in plain words, one pair at a time, and never answer for them. ' +
       'Offer three answers: the first, the second, or equal (a tie). Say how many pairs are answered. ' +
       'Then call prioritize_record_choice. When done is true there are no more questions: call prioritize_result, show the order, ' +
       'and tell the person to confirm it in the Lyren web app (there is no confirm tool, and nothing changes on the tasks until they do). ' +
@@ -366,7 +366,11 @@ const TOOLS: Tool[] = [
       const setId = intOf(args, 'setId');
       const recorded = await deps.callSpace(space, 'POST', `/api/prioritize/sets/${setId}/choices`, rest(args, 'setId'));
       if (recorded.status < 200 || recorded.status >= 300) return fromResponse(recorded);
-      return fromResponse(await deps.callSpace(space, 'GET', `/api/prioritize/sets/${setId}/next`));
+      const next = await fromResponse(await deps.callSpace(space, 'GET', `/api/prioritize/sets/${setId}/next`));
+      // The answer is saved by now, so a failed read of the next pair must not look like a failed answer.
+      return next.isError
+        ? { text: JSON.stringify({ recorded: true, message: 'The answer was saved, but the next pair could not be read. Call prioritize_next_pair.' }), isError: false }
+        : next;
     },
   },
   {

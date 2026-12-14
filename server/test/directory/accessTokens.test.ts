@@ -352,6 +352,26 @@ describe('the MCP endpoint (POST /api/mcp)', () => {
     const res = await call(viewer, 'POST', '/api/mcp', rpc(1, 'tools/call', { name: 'create_task', arguments: { space: owner.spaceId, projectId, title: 'x' } }));
     expect(res.body.result.isError).toBe(true);
     expect(res.body.result.content[0].text).toMatch(/view-only/);
+
+    // The prioritize tools that write are refused too; a viewer can still read a set.
+    const member = issue();
+    const mcp = async (token: string, name: string, args: Record<string, unknown>) =>
+      (await call(token, 'POST', '/api/mcp', rpc(1, 'tools/call', { name, arguments: { space: owner.spaceId, ...args } }))).body.result;
+    const ids: number[] = [];
+    for (const title of ['A', 'B']) ids.push(JSON.parse((await mcp(member, 'create_task', { projectId, title })).content[0].text).id);
+    const scope = { type: 'tasks', taskIds: ids };
+    const setId = JSON.parse((await mcp(member, 'prioritize_create_set', { scope })).content[0].text).id;
+    const pair = { setId, a: ids[0], b: ids[1] };
+    for (const [name, args] of [
+      ['prioritize_create_set', { scope }],
+      ['prioritize_record_choice', { ...pair, winner: ids[0] }],
+      ['prioritize_undo', pair],
+    ] as const) {
+      const refused = await mcp(viewer, name, args);
+      expect(refused.isError, name).toBe(true);
+      expect(refused.content[0].text, name).toMatch(/view-only/);
+    }
+    expect((await mcp(viewer, 'prioritize_next_pair', { setId })).isError).toBe(false);
   });
 
   it('needs a valid token, POST and one JSON-RPC message', async () => {
