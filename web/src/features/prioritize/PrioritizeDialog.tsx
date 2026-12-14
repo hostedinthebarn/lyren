@@ -182,6 +182,11 @@ function SelectStep({
             ))}
           </ul>
         )}
+        {(query.data?.total ?? 0) > tasks.length && (
+          <p role="status" className="text-sm text-warning">
+            Only the first {tasks.length} of {query.data?.total} open tasks are listed. Rank an epic to reach the others.
+          </p>
+        )}
         {message && tasks.length > 0 && (
           <p role="status" className="text-sm text-warning">
             {message}

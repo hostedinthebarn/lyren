@@ -32,17 +32,9 @@ describe('latestChoice', () => {
     expect(latestChoice([])).toBeNull();
     expect(latestChoice([c(1, '2026-12-01T10:00:00Z'), c(2, '2026-12-01T10:05:00Z'), c(3, '2026-12-01T10:01:00Z')])!.a).toBe(2);
   });
-});
 
-describe('undo', () => {
-  const c = (a: number, at: string) => ({ a, b: 99, winner: a, answeredBy: 1, answeredAt: at });
-  it('takes back one answer at a time, newest first, and is unavailable with none', () => {
-    let answers = [c(1, '2026-12-01T10:00:00Z'), c(2, '2026-12-01T10:05:00Z')];
-    expect(latestChoice(answers)!.a).toBe(2);
-    answers = answers.filter((x) => x !== latestChoice(answers));
-    expect(latestChoice(answers)!.a).toBe(1);
-    answers = [];
-    expect(latestChoice(answers)).toBeNull();
+  it('takes the later row when two answers share a time: the server lists them in the order given', () => {
+    expect(latestChoice([c(1, '2026-12-01T10:00:00Z'), c(2, '2026-12-01T10:00:00Z')])!.a).toBe(2);
   });
 });
 

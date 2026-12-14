@@ -68,7 +68,13 @@ function useSetLoopMutation<V>(setId: number, run: (api: ReturnType<typeof space
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (v: V) => run(spaceApi(sid), v),
-    onSettled: () => qc.invalidateQueries({ queryKey: [...qk.prioritizeAll(sid), 'set', setId] }),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: [...qk.prioritizeAll(sid), 'set', setId] }),
+        // The sets carry the answered count: stale now, so refetched when the Unfinished list next shows (not per
+        // answer, though every card reads this query).
+        qc.invalidateQueries({ queryKey: qk.prioritizeSets(sid), refetchType: 'none' }),
+      ]),
   });
 }
 
