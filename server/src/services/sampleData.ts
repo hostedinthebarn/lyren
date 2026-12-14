@@ -562,7 +562,7 @@ export function buildSampleData(db: Db, userId: number, clientToday?: string, pr
         at: boardAt,
       },
     );
-  insertBoard(webId, 'WEB board', 'Status columns with one lane per epic.', {
+  insertBoard(webId, `${projects[0]!.key} board`, 'Status columns with one lane per epic.', {
     filter: { projectIds: [webId], closedWithinDays: 14 },
     columns: { groupBy: 'status' },
     swimlanes: { groupBy: 'epic' },
