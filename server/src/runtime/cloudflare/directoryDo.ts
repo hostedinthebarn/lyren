@@ -68,9 +68,18 @@ export class DirectoryDO extends DurableObject<Env> {
           shareOrigins: () => publicOrigins(config),
         });
         for (const warning of built.service.startupWarnings) console.warn(`[lyren] Warning: ${warning}`);
+        // The public demo (DEMO_MODE): its accounts, space and token exist before the first request, and its reset
+        // runs on the clock (the top of the hour), not an hour after the last start.
+        const demo = built.service.demo;
+        if (demo) {
+          await demo.ensure();
+          await ctx.storage.setAlarm(demo.nextResetAt(Date.now()));
+        } else if ((await ctx.storage.getAlarm()) === null) {
+          await ctx.storage.setAlarm(Date.now() + FIRST_ALARM_MS);
+        }
+        // Last: whatever failed above answers 503 instead of a directory that is half set up.
         this.app = built.app;
         this.service = built.service;
-        if ((await ctx.storage.getAlarm()) === null) await ctx.storage.setAlarm(Date.now() + FIRST_ALARM_MS);
       } catch (err) {
         this.unavailable = { message: unavailableMessage(err) };
         console.error('[lyren] The directory is unavailable:', err);
@@ -125,10 +134,18 @@ export class DirectoryDO extends DurableObject<Env> {
   override async alarm(): Promise<void> {
     const service = this.service;
     if (!service) return;
+    const demo = service.demo;
     try {
-      await this.ctx.storage.setAlarm(Date.now() + ALARM_INTERVAL_MS);
+      await this.ctx.storage.setAlarm(demo ? demo.nextResetAt(Date.now()) : Date.now() + ALARM_INTERVAL_MS);
     } catch (err) {
       console.error('[lyren] Could not schedule the next maintenance:', err);
+    }
+    if (demo) {
+      try {
+        await demo.reset();
+      } catch (err) {
+        console.error('[lyren] The demo reset failed:', err);
+      }
     }
     try {
       await service.maintenance();

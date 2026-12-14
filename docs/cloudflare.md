@@ -21,6 +21,7 @@ The examples use `plan.example.com` for your host name, `example.com` for your d
 - [Security on Cloudflare](#security-on-cloudflare)
 - [Local development](#local-development)
 - [What only production can show](#what-only-production-can-show)
+- A public demo with an hourly reset: [docs/demo.md](demo.md)
 
 ## How it runs
 

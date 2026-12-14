@@ -60,7 +60,7 @@ export function fakeClock(start = Date.parse('2026-10-17T12:00:00.000Z')): FakeC
 }
 
 export interface SpaceAdminCall {
-  op: 'init' | 'invalidate' | 'destroy' | 'stats';
+  op: 'init' | 'reset' | 'invalidate' | 'destroy' | 'stats';
   spaceId: string;
   init?: SpaceInit;
 }
@@ -84,6 +84,11 @@ export class FakeSpaceAdmin implements SpaceAdminClient {
 
   async invalidate(spaceId: string): Promise<void> {
     this.calls.push({ op: 'invalidate', spaceId });
+  }
+
+  async reset(init: SpaceInit): Promise<void> {
+    this.calls.push({ op: 'reset', spaceId: init.spaceId, init });
+    this.spaces.set(init.spaceId, init);
   }
 
   async destroy(spaceId: string): Promise<void> {

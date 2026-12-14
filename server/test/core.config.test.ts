@@ -38,6 +38,7 @@ describe('parseAppConfig: defaults (Appendix B)', () => {
       setupCodeDisabled: false,
       bodyLimit: 2 * MIB,
       recoveryToken: null,
+      demo: null,
       seed: { signupPolicy: 'invite_only', passwordMinLength: 8 },
       passwordKdf: 'scrypt',
       passwordScryptP: 5,

@@ -9,6 +9,7 @@ import { Link, useLocation } from 'react-router';
 import { useAuthStatus } from '../../api/auth';
 import { useDocumentTitle } from '../../lib/hooks';
 import { AUTH_LINK, AuthLayout, FormNotice } from './AuthLayout';
+import { DemoHint } from './DemoHint';
 import { ASK_ADMIN_TEXT, signInHelp } from './linkPages';
 import { PasswordResetHint } from './PasswordResetHint';
 import { SignInForm } from './SignInForm';
@@ -39,6 +40,7 @@ export default function LoginPage() {
       }
     >
       <div className="flex flex-col gap-4">
+        {status?.instance.demo && <DemoHint demo={status.instance.demo} />}
         {typeof state.notice === 'string' && <FormNotice>{state.notice}</FormNotice>}
         <SignInForm identifier={typeof state.identifier === 'string' ? state.identifier : ''} forgot={help?.forgot} focusPasskey={state.passkey === true}>
           {help?.signup && (

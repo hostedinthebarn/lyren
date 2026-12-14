@@ -14,6 +14,7 @@ import { errorBody, handleError } from '../http/errors';
 import type { MailTransport } from '../mail/transport';
 import { orphanedPasskeysWarning } from './admin';
 import type { DirectoryContext } from './context';
+import { demoGuard } from './demo';
 import { createMailer } from './mailer';
 import { authGate, bodyLimits, sessionMiddleware } from './middleware';
 import { PasswordHasher } from './passwords';
@@ -122,6 +123,8 @@ export function createDirectoryApp(deps: DirectoryDeps): { app: Hono<DirectoryEn
   // before any of its body is read (bodyLimit buffers a body without Content-Length first).
   app.use('/api/*', sessionMiddleware(ctx));
   app.use('/api/*', authGate);
+  // The public demo's shared account may not change anything outside the demo space (directory/demo.ts).
+  app.use('/api/*', demoGuard(ctx));
   app.use('/api/*', bodyLimits(ctx));
 
   app.route('/api/auth', authRoutes(ctx));

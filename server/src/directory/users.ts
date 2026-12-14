@@ -8,7 +8,7 @@ import type { UserDTO, UserRef } from '@shared/types';
 import { randomToken } from '../core/crypto';
 import type { Db } from '../core/db';
 import { normalizeEmail } from '../core/email';
-import type { TrustedMeta } from '../core/ports';
+import type { SpaceInit, TrustedMeta } from '../core/ports';
 import { conflict, lastAdmin, lastOwner, notFound } from '../http/errors';
 import { insertPasskey } from '../passkeys/credentials';
 import type { RegisteredCredential } from '../passkeys/webauthn';
@@ -178,7 +178,7 @@ export interface NewAccount {
   /** Setup: the account must be the first one (checked again inside the transaction). */
   firstAccount?: boolean;
   /** Sample data in the default space (setup's createSampleData). */
-  sampleData: { today?: string } | null;
+  sampleData: SpaceInit['sampleData'];
   meta: TrustedMeta;
   /** The request's device token, to refresh rather than issue another one. */
   deviceToken: string | null;

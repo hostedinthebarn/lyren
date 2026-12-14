@@ -7,6 +7,7 @@ import type { Db } from '../core/db';
 import { migrate } from '../core/migrate';
 import type { SpaceInit } from '../core/ports';
 import { APP_VERSION } from '../core/version';
+import { createDemoData } from '../demo/seed';
 import { createSampleData, ensureDefaults } from '../db/seed';
 import { nowIso } from '../services/sql';
 import { healActor } from './mirror';
@@ -36,9 +37,9 @@ export function initSpaceDb(db: Db, init: SpaceInit, o: { appVersion?: string } 
   // Sample data in its own transaction: a failure leaves a working, empty space (as at setup before).
   // A space that already has projects (a repeated init) gets none.
   if (init.sampleData && !db.get('SELECT 1 FROM projects LIMIT 1')) {
-    const { today } = init.sampleData;
+    const { today, demo } = init.sampleData;
     try {
-      db.tx(() => createSampleData(db, init.owner.userId, today));
+      db.tx(() => (demo ? createDemoData(db, init.owner.userId, today) : createSampleData(db, init.owner.userId, today)));
     } catch (err) {
       console.error('[lyren] Failed to create sample data:', err);
     }

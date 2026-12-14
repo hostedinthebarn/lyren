@@ -56,7 +56,7 @@ export function Sidebar({ collapsed, onToggleCollapsed }: SidebarProps) {
     <aside
       aria-label="Sidebar"
       style={{ width: collapsed ? SIDEBAR_WIDTH.collapsed : SIDEBAR_WIDTH.expanded }}
-      className="sticky top-0 z-30 flex h-dvh shrink-0 flex-col border-r border-border bg-bg"
+      className="sticky top-0 z-30 flex h-[calc(100dvh-var(--demo-h))] shrink-0 flex-col border-r border-border bg-bg"
     >
       {collapsed ? <CollapsedSidebar onExpand={onToggleCollapsed} /> : <ExpandedSidebar onCollapse={onToggleCollapsed} />}
     </aside>

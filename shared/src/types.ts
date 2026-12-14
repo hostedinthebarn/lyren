@@ -89,8 +89,20 @@ export interface NoticeDTO {
 }
 
 /** The instance and what it can do; public (AuthStatusDTO.instance). */
+/** The public demo's shared login and access token (DEMO_MODE; docs/demo.md). Public by design. */
+export interface DemoInfoDTO {
+  email: string;
+  password: string;
+  /** The access token for MCP clients (a lyr_pat_ token that works only in the demo space). */
+  token: string;
+  /** The demo space is reset every this many minutes (at the next multiple since midnight UTC). */
+  resetMinutes: number;
+}
+
 export interface InstanceInfoDTO {
   name: string;
+  /** Only on the public demo instance. */
+  demo?: DemoInfoDTO;
   runtime: 'node' | 'cloudflare';
   signupPolicy: SignupPolicy;
   /** The mail transport delivers mail (anything but MAIL_TRANSPORT=log): invitations go by mail. */

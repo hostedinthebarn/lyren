@@ -22,6 +22,7 @@ import { createSession, deleteSession, reauthUntil, type SessionRow } from '../s
 import { getInstanceSettings, getLegacySpaceId } from '../settings';
 import { listSpaces } from '../spaces';
 import { POLICIES, type ThrottlePolicy } from '../throttle';
+import { demoInfo } from '../demo';
 import { createAccount, findUser, readPreferences, resolveIdentifier, toUserDTO, userCount } from '../users';
 
 type C = Context<DirectoryEnv>;
@@ -35,6 +36,7 @@ export function instanceInfo(ctx: DirectoryContext): InstanceInfoDTO {
   const settings = getInstanceSettings(ctx.db, config);
   return {
     name: config.instanceName,
+    ...(config.demo ? { demo: demoInfo(ctx) } : {}),
     runtime: deps.runtime.kind,
     signupPolicy: settings.signupPolicy,
     mail: deps.mail.deliversMail,
