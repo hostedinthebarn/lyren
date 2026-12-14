@@ -7,6 +7,7 @@
 //   ceremonyKey        32 random bytes, base64url: signs passkey login ceremonies (§5.6); never shown
 //   setupCode          Cloudflare only: the generated first-run setup code, until the first account
 //   legacySpaceId      Node only: the space the legacy upgrade made of the old data (§3.8)
+//   demoIds            DEMO_MODE only: the accounts and space the demo made for itself (directory/demo.ts)
 //
 // Also here: the first-run setup code itself (§5.8.1).
 
@@ -23,7 +24,7 @@ export interface InstanceSettings {
   passwordMinLength: number;
 }
 
-type SettingKey = 'signupPolicy' | 'passwordMinLength' | 'ceremonyKey' | 'setupCode' | 'legacySpaceId';
+type SettingKey = 'signupPolicy' | 'passwordMinLength' | 'ceremonyKey' | 'setupCode' | 'legacySpaceId' | 'demoIds';
 
 const UPSERT = `INSERT INTO instance_settings (key, value) VALUES (:key, :value)
   ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
@@ -122,6 +123,22 @@ export function getLegacySpaceId(db: Db): string | null {
 
 export function setLegacySpaceId(db: Db, spaceId: string): void {
   writeSetting(db, 'legacySpaceId', spaceId);
+}
+
+/** The rows the public demo created: the only ones it may ever change or reset (directory/demo.ts). */
+export interface DemoIds {
+  owner?: number;
+  member?: number;
+  space?: number;
+}
+
+export function getDemoIds(db: Db): DemoIds {
+  const value = readSetting(db, 'demoIds');
+  return value !== null && typeof value === 'object' ? (value as DemoIds) : {};
+}
+
+export function setDemoId(db: Db, what: keyof DemoIds, id: number): void {
+  writeSetting(db, 'demoIds', { ...getDemoIds(db), [what]: id });
 }
 
 // ---------------------------------------------------------------------------

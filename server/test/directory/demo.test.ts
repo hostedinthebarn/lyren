@@ -6,7 +6,7 @@ import type { AuthStatusDTO } from '@shared/types';
 import { ConfigError, parseAppConfig, type ConfigVars } from '../../src/core/config';
 import { sha256Hex } from '../../src/core/crypto';
 import { nextResetAt } from '../../src/directory/demo';
-import { createDirectoryHarness } from '../support/directoryHarness';
+import { createDirectoryHarness, insertAccount } from '../support/directoryHarness';
 
 const TOKEN = `lyr_pat_${'a1B2c3D4e5'.repeat(4)}abc`;
 const DEMO: ConfigVars = {
@@ -16,9 +16,9 @@ const DEMO: ConfigVars = {
   DEMO_TOKEN: TOKEN,
 };
 
-function failure(vars: ConfigVars): ConfigError {
+function failure(vars: ConfigVars, runtime: 'cloudflare' | 'node' = 'cloudflare'): ConfigError {
   try {
-    parseAppConfig(vars, 'cloudflare');
+    parseAppConfig(vars, runtime);
   } catch (err) {
     if (err instanceof ConfigError) return err;
     throw err;
@@ -43,6 +43,18 @@ describe('DEMO_MODE configuration', () => {
     const set = parseAppConfig({ ...DEMO, DEMO_EMAIL: 'Visitor@Example.org', DEMO_RESET_MINUTES: '30' }, 'cloudflare').directory.demo!;
     expect(set.email).toBe('Visitor@example.org');
     expect(set.resetMinutes).toBe(30);
+  });
+
+  it('refuses a misspelt DEMO_MODE instead of taking it for off, and refuses it on Node', () => {
+    expect(failure({ ...DEMO, DEMO_MODE: 'tru' }).variable).toBe('DEMO_MODE');
+    expect(parseAppConfig({ ...DEMO, DEMO_MODE: 'off' }, 'cloudflare').directory.demo).toBeNull();
+    expect(failure(DEMO, 'node').variable).toBe('DEMO_MODE');
+  });
+
+  it('turns passkeys off, and refuses settings for them', () => {
+    expect(parseAppConfig(DEMO, 'cloudflare').directory.passkeys.enabled).toBe(false);
+    expect(parseAppConfig({ PUBLIC_URL: DEMO.PUBLIC_URL }, 'cloudflare').directory.passkeys.enabled).toBe(true);
+    expect(failure({ ...DEMO, WEBAUTHN_RP_ID: 'demo.example.org' }).variable).toBe('WEBAUTHN_RP_ID');
   });
 
   it('names the variable that is missing or wrong', () => {
@@ -146,6 +158,63 @@ describe('ensure and reset', () => {
     expect((await visitor.get('/api/account')).status).toBe(401);
     // It can sign in again at once.
     expect((await visitor.post('/api/auth/login', { identifier: 'demo@demo.example.org', password: 'open sesame' })).status).toBe(200);
+  });
+
+  it.each([
+    ['DEMO_EMAIL', 'demo@demo.example.org'],
+    ['DEMO_OWNER_EMAIL', 'owner@demo.example.org'],
+  ])('never takes over an account it did not create: %s', async (variable, email) => {
+    const h = demoHarness();
+    const id = await insertAccount(h.db, h.ctx.passwords, { email, password: 'a private password', isInstanceAdmin: true }, h.clock.now());
+    const before = h.db.get('SELECT * FROM users WHERE id = :id', { id });
+    await expect(h.service.demo!.ensure()).rejects.toThrow(variable);
+    await expect(h.service.demo!.reset()).rejects.toThrow(variable);
+    expect(h.db.get('SELECT * FROM users WHERE id = :id', { id })).toEqual(before);
+    expect(h.db.get('SELECT 1 AS x FROM memberships WHERE user_id = :id', { id })).toBeUndefined();
+    expect(h.spaces.ids('reset')).toEqual([]);
+  });
+
+  it('resets only the space it made, also when its owner has an older one', async () => {
+    const h = demoHarness();
+    await h.service.demo!.ensure();
+    const demoSpace = h.spaces.ids('init')[0]!;
+    h.db.run(
+      `INSERT INTO spaces (id, public_id, name, status, sync_version, created_by, created_at, updated_at)
+       SELECT -1, 'z9y8x7w6v5t4s3r2', 'Real work', 'active', 1, created_by, created_at, updated_at FROM spaces`,
+    );
+    await h.service.demo!.reset();
+    expect(h.spaces.ids('reset')).toEqual([demoSpace]);
+    expect(h.db.get<{ name: string }>('SELECT name FROM spaces WHERE id = -1')!.name).toBe('Real work');
+  });
+
+  it('recovers when the first start could not create the space, or somebody deleted it', async () => {
+    const h = demoHarness();
+    h.spaces.failInit = true;
+    await expect(h.service.demo!.ensure()).rejects.toThrow('could not be created');
+    h.spaces.failInit = false;
+    await h.service.demo!.ensure();
+    const live = () => h.db.all<{ id: number; n: number }>(
+      'SELECT s.id, (SELECT COUNT(*) FROM memberships m WHERE m.space_id = s.id) AS n FROM spaces s WHERE s.deleted_at IS NULL',
+    );
+    expect(live()).toMatchObject([{ n: 2 }]);
+    expect(h.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM users')!.n).toBe(2);
+    const first = live()[0]!.id;
+    h.db.run("UPDATE spaces SET deleted_at = '2026-10-17T12:00:00.000Z', purge_after = '2026-11-17T12:00:00.000Z'");
+    await h.service.demo!.reset();
+    expect(live()).toMatchObject([{ n: 2 }]);
+    expect(live()[0]!.id).not.toBe(first);
+  });
+
+  it('follows a changed address with the same account, and still guards it', async () => {
+    const h = demoHarness();
+    await h.service.demo!.ensure();
+    const vars = { ...DEMO, DEMO_EMAIL: 'visitor@demo.example.org' };
+    const moved = createDirectoryHarness({ runtime: 'cloudflare', vars, db: h.db, clock: h.clock, spaces: h.spaces });
+    await moved.service.demo!.ensure();
+    expect(moved.db.all<{ email: string }>('SELECT email FROM users ORDER BY id').map((u) => u.email)).toEqual(['owner@demo.example.org', 'visitor@demo.example.org']);
+    const c = moved.client();
+    expect((await c.post('/api/auth/login', { identifier: 'visitor@demo.example.org', password: 'open sesame' })).status).toBe(200);
+    expect((await c.post('/api/spaces', { name: 'Mine' })).status).toBe(403);
   });
 
   it('has no demo service when DEMO_MODE is off', () => {

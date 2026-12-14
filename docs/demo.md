@@ -4,7 +4,7 @@ A demo instance is an ordinary Lyren Plan Worker with `DEMO_MODE` on. It shows t
 
 ## What visitors get
 
-- A sign-in page that prints the shared email and password, and an "Connect an AI assistant" section with the MCP address and the bearer token.
+- A sign-in page that prints the shared email and password, and a "Connect an AI assistant" section with the MCP address and the bearer token.
 - One shared `member` account. It can read and change tasks in the demo space. It cannot change the account, the members, the space or the instance: every other write to the directory is refused with 403 (signing out and display preferences still work).
 - Three fictional projects (an online store launch, a spring campaign, a warehouse move) with milestones, epics, tasks that wait on each other, comments and worklogs.
 - The MCP tool `delete_task` is hidden.
@@ -23,15 +23,17 @@ All of them go in `vars` of the instance configuration. They are published to ev
 - `DEMO_SPACE_NAME`: default `Demo`.
 - `DEMO_RESET_MINUTES`: default 60, from 5 to 1440.
 
-Keep passkeys off (leave `WEBAUTHN_RP_ID` out), and mail on `log`.
+Any other spelling of `DEMO_MODE` than true or false is refused at the start, and so is `DEMO_MODE` on Node: the set-up and the reset run on Cloudflare only. Keep mail on `log`. `DEMO_MODE` turns passkeys off, so leave `WEBAUTHN_RP_ID` out (setting it is an error).
+
+The demo changes and resets only the two accounts and the space it made itself. If `DEMO_EMAIL` or `DEMO_OWNER_EMAIL` already belongs to another account, the directory answers 503 and the log names the variable: choose another address.
 
 ## The reset
 
-The directory object keeps one alarm, aligned to the clock (every `DEMO_RESET_MINUTES` since midnight UTC). Each time it fires, the space's database is emptied and built again from the seed, and the shared account and token are put back as configured (a changed password, extra tokens and a revoked token are repaired too). The same repair runs when the Worker starts. A failed reset is logged and tried again at the next alarm; the usual maintenance runs after it either way. The shared account's sessions are ended by a reset too, so a visitor signs in again on the new data.
+The directory object keeps one alarm, aligned to the clock (every `DEMO_RESET_MINUTES` since midnight UTC). Each time it fires, the space's database is emptied and built again from the seed, and the shared account and token are put back as configured (a changed password, extra tokens and a revoked token are repaired too). The same repair runs when the Worker starts. A failed reset is logged and tried again at the next alarm (until then the space answers 503 if its data is already gone); the usual maintenance runs after it either way. The shared account's sessions are ended by a reset too, so a visitor signs in again on the new data.
 
 ## Connecting claude.ai
 
-Settings, Connectors, Add custom connector. URL: `https://<host>/api/mcp`. Open the advanced or request headers field and add the header `Authorization`, with the word `Bearer`, a space and the value of `DEMO_TOKEN` as its value. The sign-in page shows both.
+This needs the request headers field, which Claude shows only to accounts that have that feature; without it, use Claude Code (`claude mcp add --transport http`, with `--header`). Settings, Connectors, Add custom connector. Choose no sign-in: the header is the only credential. URL: `https://<host>/api/mcp`. Open the advanced or request headers field and add the header `Authorization`, with the word `Bearer`, a space and the value of `DEMO_TOKEN` as its value. The sign-in page shows both.
 
 ## Limits on the Free plan
 

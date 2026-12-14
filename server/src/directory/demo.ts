@@ -11,19 +11,19 @@ import type { MiddlewareHandler } from 'hono';
 import type { DemoInfoDTO } from '@shared/types';
 import { randomToken, sha256Hex } from '../core/crypto';
 import { normalizeEmail } from '../core/email';
-import type { SpaceInit } from '../core/ports';
+import type { MirrorProfile, SpaceInit } from '../core/ports';
 import { forbidden } from '../http/errors';
 import { addMember } from './members';
 import type { DirectoryContext } from './context';
 import type { DirectoryEnv } from './app';
 import { verifyPasswordHash } from './passwords';
-import { findSpace, type SpaceRow } from './spaces';
-import { createAccount, findUserByEmailKey, type UserRow } from './users';
+import { getDemoIds, setDemoId } from './settings';
+import { findSpace, insertSpace, provisionSpace, type SpaceRow } from './spaces';
+import { findUserByEmailKey, type UserRow } from './users';
 
 const OWNER_NAME = 'Demo owner';
 const MEMBER_NAME = 'Demo visitor';
 const TOKEN_NAME = 'Demo connector';
-const SYSTEM_META = { clientIp: '', secure: true, requestId: 'demo', userAgent: null, sessionTokenHash: null, sessionCookie: null } as const;
 
 function demoOf(ctx: DirectoryContext) {
   const demo = ctx.config.demo;
@@ -38,63 +38,111 @@ export function demoInfo(ctx: DirectoryContext): DemoInfoDTO | undefined {
   return { email: demo.email, password: demo.password, token: demo.token, resetMinutes: demo.resetMinutes };
 }
 
-/** True when `userId` is the shared demo account (and DEMO_MODE is on). */
-export function isDemoUser(ctx: DirectoryContext, user: Pick<UserRow, 'email_key'> | null): boolean {
-  const demo = ctx.config.demo;
-  if (!demo || !user) return false;
-  const key = normalizeEmail(demo.email);
-  return key.ok && user.email_key === key.key;
+/** True when `user` is the shared demo account (and DEMO_MODE is on). */
+export function isDemoUser(ctx: DirectoryContext, user: Pick<UserRow, 'id'> | null): boolean {
+  return ctx.config.demo !== null && user !== null && user.id === getDemoIds(ctx.db).member;
 }
 
-async function ensureOwner(ctx: DirectoryContext): Promise<UserRow> {
-  const demo = demoOf(ctx);
-  const email = normalizeEmail(demo.ownerEmail);
-  if (!email.ok) throw new Error('DEMO_OWNER_EMAIL is not an address');
-  const existing = findUserByEmailKey(ctx.db, email.key);
-  if (existing) return existing;
-  // Its password is random and thrown away: nobody signs in as the owner. It is an instance admin so that
-  // the instance counts as set up (the setup page is for an instance with no account).
-  const created = await createAccount(ctx, {
-    email,
-    emailVerified: true,
-    displayName: OWNER_NAME,
-    passwordHash: await ctx.passwords.hash(randomToken(32)),
-    isInstanceAdmin: true,
-    authMethod: 'password',
-    sampleData: { demo: true },
-    meta: SYSTEM_META,
-    deviceToken: null,
-  });
-  ctx.db.run('DELETE FROM sessions WHERE user_id = :id', { id: created.user.id });
-  ctx.db.run('DELETE FROM device_tokens WHERE user_id = :id', { id: created.user.id });
-  return created.user;
+/**
+ * One of the demo's two accounts, created on the first start. The demo only ever touches the rows it made
+ * itself (DemoIds): an address that already belongs to somebody else's account stops it, because the member's
+ * password is published and the owner's space is wiped every hour.
+ */
+async function ensureAccount(
+  ctx: DirectoryContext,
+  o: { what: 'owner' | 'member'; variable: string; address: string; name: string; password: string; admin: boolean },
+): Promise<UserRow> {
+  const { db } = ctx;
+  const email = normalizeEmail(o.address);
+  if (!email.ok) throw new Error(`${o.variable} is not an address`);
+  const id = getDemoIds(db)[o.what];
+  const own = id === undefined ? undefined : db.get<UserRow>('SELECT * FROM users WHERE id = :id', { id });
+  const holder = findUserByEmailKey(db, email.key);
+  if (holder && holder.id !== own?.id) {
+    throw new Error(`${o.variable} is the address of an account the demo did not create: choose another address`);
+  }
+  if (!own) {
+    const hash = await ctx.passwords.hash(o.password);
+    const now = new Date(ctx.now()).toISOString();
+    return db.tx(() => {
+      const made = db.get<UserRow>(
+        `INSERT INTO users (email, email_key, email_verified_at, display_name, password_hash, password_changed_at,
+           webauthn_user_id, is_instance_admin, created_at, updated_at)
+         VALUES (:email, :key, :now, :name, :hash, :now, :handle, :admin, :now, :now) RETURNING *`,
+        { email: email.address, key: email.key, name: o.name, hash, handle: randomToken(32), admin: o.admin, now },
+      )!;
+      setDemoId(db, o.what, made.id);
+      return made;
+    });
+  }
+  if (own.email_key === email.key) return own;
+  // The configured address changed: the account follows it.
+  return db.get<UserRow>('UPDATE users SET email = :email, email_key = :key, updated_at = :now WHERE id = :id RETURNING *', {
+    id: own.id,
+    email: email.address,
+    key: email.key,
+    now: new Date(ctx.now()).toISOString(),
+  })!;
 }
+
+/**
+ * Its password is random and thrown away: nobody signs in as the owner. It is an instance admin so that the
+ * instance counts as set up (the setup page is for an instance with no account).
+ */
+const ensureOwner = (ctx: DirectoryContext): Promise<UserRow> =>
+  ensureAccount(ctx, {
+    what: 'owner',
+    variable: 'DEMO_OWNER_EMAIL',
+    address: demoOf(ctx).ownerEmail,
+    name: OWNER_NAME,
+    password: randomToken(32),
+    admin: true,
+  });
 
 async function ensureMember(ctx: DirectoryContext): Promise<UserRow> {
   const demo = demoOf(ctx);
-  const email = normalizeEmail(demo.email);
-  if (!email.ok) throw new Error('DEMO_EMAIL is not an address');
-  const existing = findUserByEmailKey(ctx.db, email.key);
-  if (existing) {
-    // The password is whatever the configuration says now.
-    if (existing.password_hash === null || !(await verifyPasswordHash(demo.password, existing.password_hash))) {
-      const hash = await ctx.passwords.hash(demo.password);
-      ctx.db.run('UPDATE users SET password_hash = :hash, password_changed_at = :now, updated_at = :now WHERE id = :id', {
-        id: existing.id,
-        hash,
-        now: new Date(ctx.now()).toISOString(),
-      });
-    }
-    return existing;
-  }
+  const member = await ensureAccount(ctx, {
+    what: 'member',
+    variable: 'DEMO_EMAIL',
+    address: demo.email,
+    name: MEMBER_NAME,
+    password: demo.password,
+    admin: false,
+  });
+  // The password is whatever the configuration says now.
+  if (member.password_hash !== null && (await verifyPasswordHash(demo.password, member.password_hash))) return member;
   const hash = await ctx.passwords.hash(demo.password);
-  const now = new Date(ctx.now()).toISOString();
-  return ctx.db.get<UserRow>(
-    `INSERT INTO users (email, email_key, email_verified_at, display_name, password_hash, password_changed_at,
-       webauthn_user_id, is_instance_admin, created_at, updated_at)
-     VALUES (:email, :key, :now, :name, :hash, :now, :handle, 0, :now, :now) RETURNING *`,
-    { email: email.address, key: email.key, name: MEMBER_NAME, hash, handle: randomToken(32), now },
-  )!;
+  ctx.db.run('UPDATE users SET password_hash = :hash, password_changed_at = :now, updated_at = :now WHERE id = :id', {
+    id: member.id,
+    hash,
+    now: new Date(ctx.now()).toISOString(),
+  });
+  return member;
+}
+
+const profileOf = (user: UserRow): MirrorProfile => ({ userId: user.id, displayName: user.display_name, email: user.email });
+
+/** The demo's own space, made again when it is missing (a first start that failed half-way, or a deleted space). */
+async function ensureSpace(ctx: DirectoryContext, owner: UserRow): Promise<SpaceRow> {
+  const { db } = ctx;
+  const name = demoOf(ctx).spaceName;
+  const bySpaceId = (id: number | undefined) =>
+    id === undefined ? undefined : db.get<SpaceRow>("SELECT * FROM spaces WHERE id = :id AND status = 'active' AND deleted_at IS NULL", { id });
+  const own = bySpaceId(getDemoIds(db).space);
+  if (own) {
+    if (own.name === name) return own;
+    db.run('UPDATE spaces SET name = :name, sync_version = sync_version + 1 WHERE id = :id', { id: own.id, name });
+    return bySpaceId(own.id) ?? own;
+  }
+  const fresh = db.tx(() => {
+    const row = insertSpace(db, { name, ownerId: owner.id, nowMs: ctx.now() });
+    setDemoId(db, 'space', row.id);
+    return row;
+  });
+  await provisionSpace(ctx, fresh, { owner: profileOf(owner), status: 'active', sampleData: { demo: true } });
+  const made = bySpaceId(fresh.id);
+  if (!made) throw new Error('The demo space could not be created: the next start or reset tries again');
+  return made;
 }
 
 /**
@@ -105,14 +153,7 @@ export async function ensureDemo(ctx: DirectoryContext): Promise<SpaceRow> {
   const demo = demoOf(ctx);
   const { db } = ctx;
   const owner = await ensureOwner(ctx);
-  const space = db.get<SpaceRow>(
-    'SELECT * FROM spaces WHERE created_by = :ownerId AND deleted_at IS NULL ORDER BY id LIMIT 1',
-    { ownerId: owner.id },
-  );
-  if (!space) throw new Error('The demo space is missing: it was deleted by hand');
-  if (space.name !== demo.spaceName) {
-    db.run('UPDATE spaces SET name = :name, sync_version = sync_version + 1 WHERE id = :id', { id: space.id, name: demo.spaceName });
-  }
+  const space = await ensureSpace(ctx, owner);
   const member = await ensureMember(ctx);
   const role = db.get<{ role: string }>('SELECT role FROM memberships WHERE space_id = :s AND user_id = :u', { s: space.id, u: member.id });
   if (role?.role !== 'member') addMember(db, { spaceId: space.id, userId: member.id, role: 'member', addedBy: owner.id, nowMs: ctx.now() });
@@ -151,16 +192,14 @@ export async function resetDemo(ctx: DirectoryContext): Promise<void> {
   const init: SpaceInit = {
     spaceId: space.public_id,
     name: space.name,
-    owner: { userId: owner.id, displayName: owner.display_name, email: owner.email },
+    owner: profileOf(owner),
     // 0 = "no sync applied yet": the space pulls the members from the directory on its next request.
     syncVersion: 0,
     sampleData: { demo: true },
   };
   await ctx.deps.spaces.reset(init);
   // Whoever is signed in as the shared account starts again from the sign-in page, on the new data.
-  const email = normalizeEmail(demoOf(ctx).email);
-  const member = email.ok ? findUserByEmailKey(ctx.db, email.key) : null;
-  if (member) ctx.db.run('DELETE FROM sessions WHERE user_id = :id', { id: member.id });
+  ctx.db.run('DELETE FROM sessions WHERE user_id = :id', { id: getDemoIds(ctx.db).member ?? 0 });
 }
 
 /** The next reset's time: the next multiple of `minutes` since midnight UTC (so the hourly one is on the hour). */

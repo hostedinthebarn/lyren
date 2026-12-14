@@ -398,7 +398,7 @@ function readPublicUrl(vars: ConfigVars, runtime: RuntimeKind): URL | null {
 }
 
 /** The passkey relying party (§5.6), from PUBLIC_URL and WEBAUTHN_RP_ID. */
-function passkeyConfig(vars: ConfigVars, url: URL | null, rpName: string): PasskeyConfig {
+function passkeyConfig(vars: ConfigVars, url: URL | null, rpName: string, demo: boolean): PasskeyConfig {
   const rpIdVar = readText(vars, 'WEBAUTHN_RP_ID');
   const off = (reason: string): PasskeyConfig => {
     if (rpIdVar !== undefined) {
@@ -406,6 +406,7 @@ function passkeyConfig(vars: ConfigVars, url: URL | null, rpName: string): Passk
     }
     return { enabled: false, rpId: null, origin: null, rpName, disabledReason: reason };
   };
+  if (demo) return off('the demo has one shared password (DEMO_MODE)');
   if (url === null) return off('PUBLIC_URL is not set');
   const host = url.hostname;
   if (url.protocol !== 'https:' && host !== 'localhost') {
@@ -444,8 +445,15 @@ function ehloNameFor(host: string): string {
 }
 
 /** DEMO_MODE (docs/demo.md): its accounts, password, token and reset interval; null while off. */
-function demoConfig(vars: ConfigVars, url: URL | null): DemoConfig | null {
+function demoConfig(vars: ConfigVars, runtime: RuntimeKind, url: URL | null): DemoConfig | null {
+  // A typo must not quietly start an ordinary instance where a demo was meant.
+  const mode = readText(vars, 'DEMO_MODE');
+  if (mode !== undefined && !/^(1|true|yes|on|0|false|no|off)$/i.test(mode)) {
+    throw new ConfigError('DEMO_MODE', `Invalid value for DEMO_MODE: ${mode} (expected true or false)`);
+  }
   if (!readBool(vars, 'DEMO_MODE', false)) return null;
+  // The set-up and the reset hang on the directory object's start and alarm, which Node does not have.
+  if (runtime !== 'cloudflare') throw new ConfigError('DEMO_MODE', 'DEMO_MODE works on Cloudflare only');
   if (url === null) throw new ConfigError('PUBLIC_URL', 'PUBLIC_URL is required with DEMO_MODE (the demo accounts take its host)');
   const address = (name: string, given: string | undefined, local: string): string => {
     if (given !== undefined) return given;
@@ -617,6 +625,7 @@ export function parseAppConfig(vars: ConfigVars, runtime: RuntimeKind): AppConfi
   const url = readPublicUrl(vars, runtime);
   const publicUrl = url?.origin ?? null;
   const instanceName = readName(vars, 'INSTANCE_NAME', APP_NAME);
+  const demo = demoConfig(vars, runtime, url);
   const mail = mailConfig(vars, runtime, url, instanceName);
   // Links in the logs are for development on this machine; anything else (a public origin, a proxy without
   // PUBLIC_URL, workers.dev) is warned about. Other transports print no message, links or not.
@@ -660,9 +669,9 @@ export function parseAppConfig(vars: ConfigVars, runtime: RuntimeKind): AppConfi
     reauthMinutes,
     invitationTtlDays: readInt(vars, 'INVITATION_TTL_DAYS', 7, 365),
     spaceDeleteGraceDays: readInt(vars, 'SPACE_DELETE_GRACE_DAYS', 7, 365, 0),
-    passkeys: passkeyConfig(vars, url, instanceName),
+    passkeys: passkeyConfig(vars, url, instanceName, demo !== null),
     mail,
-    demo: demoConfig(vars, url),
+    demo,
     quotas: {
       maxSpacesPerUser: limit('MAX_SPACES_PER_USER', defaults.maxSpacesPerUser),
       spacesCreatedPerDay: limit('SPACES_CREATED_PER_DAY', defaults.spacesCreatedPerDay),

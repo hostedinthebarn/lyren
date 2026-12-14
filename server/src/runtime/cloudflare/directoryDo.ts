@@ -68,8 +68,6 @@ export class DirectoryDO extends DurableObject<Env> {
           shareOrigins: () => publicOrigins(config),
         });
         for (const warning of built.service.startupWarnings) console.warn(`[lyren] Warning: ${warning}`);
-        this.app = built.app;
-        this.service = built.service;
         // The public demo (DEMO_MODE): its accounts, space and token exist before the first request, and its reset
         // runs on the clock (the top of the hour), not an hour after the last start.
         const demo = built.service.demo;
@@ -79,6 +77,9 @@ export class DirectoryDO extends DurableObject<Env> {
         } else if ((await ctx.storage.getAlarm()) === null) {
           await ctx.storage.setAlarm(Date.now() + FIRST_ALARM_MS);
         }
+        // Last: whatever failed above answers 503 instead of a directory that is half set up.
+        this.app = built.app;
+        this.service = built.service;
       } catch (err) {
         this.unavailable = { message: unavailableMessage(err) };
         console.error('[lyren] The directory is unavailable:', err);

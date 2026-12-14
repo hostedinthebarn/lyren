@@ -8,6 +8,7 @@ import { Link, Outlet, useLocation } from 'react-router';
 import { useAuthStatus } from '../api/auth';
 import { AppMark } from '../components/layout/AppMark';
 import { CreditLine } from '../components/layout/CreditLine';
+import { DemoBanner } from '../components/layout/DemoBanner';
 import { PageSpinner } from '../components/layout/FullPage';
 import { ConfirmHost } from '../components/ui/ConfirmDialog';
 import { homeSpace } from './legacyRedirect';
@@ -21,6 +22,7 @@ export function DirectoryLayout() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-bg">
+      <DemoBanner demo={status?.instance.demo} />
       <div className="border-b border-border pt-safe">
         <div className="mx-auto flex h-12 w-full max-w-5xl items-center gap-3 px-4 md:px-6">
           {/* The name keeps its width; a long space name is what gets cut. */}

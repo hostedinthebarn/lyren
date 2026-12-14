@@ -22,6 +22,7 @@
  * App-shell layout variables (set by components/layout/AppShell; 0px outside it):
  *   --bottom-bar-h  height of the mobile tab bar incl. safe area
  *   --offline-h     height of the offline banner while offline
+ *   --demo-h        height of the public demo's banner (DemoBanner), 0 on any other instance
  *   --fab-space     room to leave at the end of scrollers so the mobile "+" button covers nothing
  */
 @theme inline {
@@ -92,6 +93,7 @@
 
   --bottom-bar-h: 0px;
   --offline-h: 0px;
+  --demo-h: 0px;
   --fab-space: 0px;
   color-scheme: light;
 }
@@ -242,7 +244,7 @@
 }
 /* Height of the visible app area below/above the shell chrome (full-bleed board pages). */
 @utility h-app-screen {
-  height: calc(100dvh - var(--bottom-bar-h) - var(--offline-h));
+  height: calc(100dvh - var(--bottom-bar-h) - var(--offline-h) - var(--demo-h));
 }
 /* Bottom padding for document-scrolling pages: clears the tab bar, offline banner and "+" button. */
 @utility pb-app-chrome {

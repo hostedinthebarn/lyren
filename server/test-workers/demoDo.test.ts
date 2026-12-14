@@ -71,6 +71,23 @@ describe('a demo DirectoryDO', () => {
   });
 });
 
+describe('a demo DirectoryDO whose set-up fails', () => {
+  it('answers 503 rather than serving a directory that is half set up', async () => {
+    await runInDurableObject(env.TEST_DB.getByName('demo-taken'), async (_instance, state) => {
+      built(state);
+      await settle();
+      new DoDb(state.storage).run(
+        `INSERT INTO users (email, email_key, display_name, webauthn_user_id, is_instance_admin, created_at, updated_at)
+         VALUES ('demo@plan.example.com', 'demo@plan.example.com', 'Somebody', 'h', 1, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`,
+      );
+      const dir = built(state, DEMO_VARS);
+      await settle();
+      expect((await dir.fetch(new Request('https://plan.example.com/api/auth/status'))).status).toBe(503);
+      await expect(dir.tokenSpaces({ tokenHash: 'x', client: { clientIp: '', userAgent: null } })).rejects.toThrow();
+    });
+  });
+});
+
 describe('a DirectoryDO without DEMO_MODE', () => {
   it('creates no accounts or space, and its alarm is the usual one: soon after the start, then an hour on', async () => {
     await runInDurableObject(env.TEST_DB.getByName('plain-directory'), async (_instance, state) => {

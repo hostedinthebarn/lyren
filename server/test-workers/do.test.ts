@@ -8,7 +8,7 @@
 
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject, SELF } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import type { SpaceSummaryDTO, TagDTO } from '@shared/types';
 import { readSchemaState } from '../src/core/migrate';
 import { APP_VERSION } from '../src/core/version';
@@ -46,7 +46,12 @@ const answer = async (res: Response | Promise<Response>) => {
   return { status: r.status, body: await r.json() };
 };
 
-const newSpace = async (name: string) => (await owner.post<SpaceSummaryDTO>('/api/spaces', { name })).body.id;
+/** An account may own five spaces (its first included), so a test past that fails here, not further on. */
+const newSpace = async (name: string) => {
+  const res = await owner.post<SpaceSummaryDTO>('/api/spaces', { name });
+  expect(res.status).toBe(201);
+  return res.body.id;
+};
 
 /** The error an RPC call fails with (vitest's rejects leaves an RPC promise's rejection unhandled). */
 const failure = (call: PromiseLike<unknown>) => Promise.resolve(call).then(
@@ -200,8 +205,10 @@ describe('SpaceDO', () => {
     await env.SPACES.getByName(id).destroy();
   });
 
+  let demoSpace: string;
+
   it('reset empties the object and creates the space again from the demo seed, and it keeps serving', async () => {
-    const id = await newSpace('Demo');
+    const id = (demoSpace = await newSpace('Demo'));
     await owner.post(`/api/s/${id}/tags`, { name: 'vandal' });
     const init = { spaceId: id, name: 'Demo', owner: { userId: ownerId, displayName: 'Owner', email: null }, syncVersion: 0, sampleData: { demo: true } };
     await env.SPACES.getByName(id).reset(init);
@@ -215,6 +222,30 @@ describe('SpaceDO', () => {
     // A reset is repeatable.
     await env.SPACES.getByName(id).reset(init);
     expect((await env.SPACES.getByName(id).stats())?.tasks).toBe(stats?.tasks);
+  });
+
+  it('a reset that cannot empty the object leaves the space serving; one that cannot build it answers 503 until the next', async () => {
+    const id = demoSpace;
+    const init = { spaceId: id, name: 'Demo', owner: { userId: ownerId, displayName: 'Owner', email: null }, syncVersion: 0, sampleData: { demo: true } };
+    const read = () => owner.get<TagDTO[]>(`/api/s/${id}/tags`);
+    await owner.post(`/api/s/${id}/tags`, { name: 'kept' });
+    await runInDurableObject(env.SPACES.getByName(id), async (instance, state) => {
+      const spy = vi.spyOn(state.storage, 'deleteAll').mockRejectedValueOnce(new Error('storage is down (test)'));
+      await expect(instance.reset(init)).rejects.toThrow('storage is down');
+      spy.mockRestore();
+    });
+    expect((await read()).body.map((t) => t.name)).toContain('kept');
+
+    await runInDurableObject(env.SPACES.getByName(id), async (instance) => {
+      // An owner the schema refuses: the object is empty and stays so.
+      await expect(instance.reset({ ...init, owner: { userId: ownerId, displayName: null as unknown as string, email: null } })).rejects.toThrow();
+    });
+    expect((await read()).status).toBe(503);
+    await env.SPACES.getByName(id).reset(init);
+    expect((await read()).body.map((t) => t.name)).toContain('quick win');
+    // Its place in the account's five goes back to the tests below.
+    await env.SPACES.getByName(id).destroy();
+    await inDirectory((db) => db.run('DELETE FROM spaces WHERE public_id = :id', { id }));
   });
 
   it('a database from a newer build answers 503 with what to do; any other failure with its reason', async () => {

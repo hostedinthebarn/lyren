@@ -37,6 +37,8 @@ import { DoDb } from './doDb';
 import type { Env } from './env';
 import { errorAnswer, unavailableMessage, workerMeta } from './objects';
 
+const RESETTING = 'The demo is being reset. Try again in a minute.';
+
 export class SpaceDO extends DurableObject<Env> {
   /** The space's database (protected: the test entry reads its meter, server/test-workers/entry.ts). */
   protected readonly db: DoDb;
@@ -51,6 +53,8 @@ export class SpaceDO extends DurableObject<Env> {
   private host: SpaceHost | null = null;
   /** One import of this space at a time (Appendix D 62): a commit awaits the directory between its read and its write. */
   private readonly importGate = createImportGate('Another import into this space is running. Try again in a minute.');
+  /** reset() is under way, or failed and left no space: requests get 503, not "no such space". */
+  private resetting = false;
   /** destroy() ran: this instance holds no space until it is evicted. */
   private destroyed = false;
 
@@ -78,6 +82,7 @@ export class SpaceDO extends DurableObject<Env> {
 
   override async fetch(request: Request): Promise<Response> {
     if (this.unavailable) return errorResponse(unavailable(this.unavailable.message));
+    if (this.resetting) return errorResponse(unavailable(RESETTING));
     const found = workerMeta(request, 'space');
     if ('refusal' in found) return found.refusal;
     try {
@@ -100,16 +105,22 @@ export class SpaceDO extends DurableObject<Env> {
 
   /**
    * Empties the object and creates the space again from `init` (the demo's hourly reset, docs/demo.md): the
-   * host is dropped first, so no request runs on a half-empty database.
+   * host is dropped first, so no request runs on a half-empty database. When it fails, a space that is still
+   * whole serves again; otherwise requests get 503 until the next reset.
    */
   async reset(init: SpaceInit): Promise<void> {
     if (this.unavailable) throw new Error(this.unavailable.message);
     if (init.spaceId !== this.spaceId) throw new Error(`This object holds space ${this.spaceId}, not ${init.spaceId}`);
+    this.resetting = true;
     this.host = null;
     this.cache?.clear();
-    await this.ctx.storage.deleteAll();
-    initSpaceDb(this.db, init);
-    this.open();
+    try {
+      await this.ctx.storage.deleteAll();
+      initSpaceDb(this.db, init);
+    } finally {
+      if (!readSchemaState(this.db).empty) this.open();
+      this.resetting = this.host === null;
+    }
   }
 
   /** Drops the auth cache and makes the next request sync the users mirror. */
