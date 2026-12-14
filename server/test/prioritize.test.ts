@@ -61,6 +61,26 @@ describe('/api/prioritize', () => {
     expect(rankOf(after)).toEqual(rankOf(before));
   });
 
+  it('a board drag changes rank and leaves priority_rank and its set alone (HL-6)', async () => {
+    const { owner, ids, set } = await setupSet();
+    await answerAll(owner.client, set.id, ids);
+    expect((await owner.client.post(`/api/prioritize/sets/${set.id}/confirm`, {})).status).toBe(200);
+    const read = async () => (await owner.client.post<{ tasks: TaskDTO[] }>('/api/tasks/query', { limit: 5000 })).body.tasks;
+    const before = (await read()).find((t) => t.id === ids[0])!;
+    expect(before.priorityRank).toBe(1);
+
+    const moved = await owner.client.patch(`/api/tasks/${ids[0]}`, { position: 'bottom' });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    const after = (await read()).find((t) => t.id === ids[0])!;
+    expect(after.rank).not.toBe(before.rank);
+    expect([after.priorityRank, after.prioritySetId]).toEqual([before.priorityRank, before.prioritySetId]);
+
+    // A full-task write (what a stale client might send) can't set them either.
+    await owner.client.patch(`/api/tasks/${ids[0]}`, { priorityRank: 99, prioritySetId: 12345, position: 'top' });
+    const again = (await read()).find((t) => t.id === ids[0])!;
+    expect([again.priorityRank, again.prioritySetId]).toEqual([before.priorityRank, before.prioritySetId]);
+  });
+
   it('refuses a confirm with open questions, and bad input', async () => {
     const { owner, ids, set } = await setupSet();
     expect((await owner.client.post(`/api/prioritize/sets/${set.id}/confirm`, {})).status).toBe(409);
