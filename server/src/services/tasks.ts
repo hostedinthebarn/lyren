@@ -12,6 +12,7 @@ import type { TaskFilter, TaskQueryInput, TaskSort } from '@shared/schemas';
 import type { TagRef, TaskDTO, TaskQueryResult } from '@shared/types';
 import type { Db, SqlValue } from '../db';
 import { notFound } from '../http/errors';
+import { readCustomValues } from './fields';
 import { compareTagNames, toTagRef } from './mappers';
 import type { TaskRow } from './rows';
 import { linkFields, readSchedule, slips, type Schedule } from './schedule';
@@ -112,6 +113,7 @@ export function hydrateTasks(db: Db, rows: readonly TaskRow[], schedule?: Schedu
           )
           .map((e) => [e.id, e.milestone_id]),
   );
+  const custom = readCustomValues(db, 'task', rows.map((r) => r.id));
   const tagIds = new Map(rows.map((r) => [r.id, tagIdsOf(r)]));
   const allTagIds = [...tagIds.values()].flat();
   const tagsById = new Map(
@@ -150,6 +152,7 @@ export function hydrateTasks(db: Db, rows: readonly TaskRow[], schedule?: Schedu
       archivedAt: r.archived_at,
       createdBy: r.created_by,
       assigneeId: r.assignee_id,
+      ...(custom.has(r.id) ? { custom: custom.get(r.id)! } : {}),
       createdAt: r.created_at,
       updatedAt: r.updated_at,
       tags,

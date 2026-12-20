@@ -15,7 +15,7 @@ import { reviewArchive } from '../support/archiveFixture';
 import type { WithSpaceDb } from './fixtures';
 
 /** The digest of the rows the import below writes (see the header). */
-export const IMPORT_DUMP_SHA256 = 'e5472265f863ddd5f0374085f3540cf0664a463bf1eb25edaeabfa949690b23c';
+export const IMPORT_DUMP_SHA256 = 'b175f78926c78af69dd15972f4b9dea3942a41692e9063819d347949235f4ae0';
 
 const NOW = '2026-10-18T12:00:00.000Z';
 
@@ -26,10 +26,10 @@ const CANDIDATES: ImportCandidateDTO[] = [
 
 /** Every table's rows in key order, every column ('_meta': what the import wrote). */
 export function dumpSpace(db: Db): string {
-  const tables = ['users', 'settings', 'statuses', 'tags', 'projects', 'milestones', 'epics', 'tasks', 'task_tags', 'comments', 'work_logs', 'activity', 'boards'];
+  const tables = ['users', 'settings', 'statuses', 'tags', 'projects', 'milestones', 'epics', 'tasks', 'task_tags', 'comments', 'work_logs', 'activity', 'boards', 'field_defs', 'field_values'];
   const out: Record<string, unknown> = {};
   for (const table of tables) {
-    const order = table === 'task_tags' ? 'task_id, tag_id' : table === 'settings' ? 'key' : 'id';
+    const order = table === 'field_values' ? 'field_id, entity_type, entity_id' : table === 'task_tags' ? 'task_id, tag_id' : table === 'settings' ? 'key' : 'id';
     out[table] = db.all(`SELECT * FROM ${table} ORDER BY ${order}`);
   }
   out.sequences = db.all('SELECT name, seq FROM sqlite_sequence ORDER BY name');

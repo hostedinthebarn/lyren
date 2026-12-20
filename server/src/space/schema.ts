@@ -373,6 +373,61 @@ ALTER TABLE tasks ADD COLUMN priority_set_id INTEGER;   -- that set (no FK, like
 CREATE INDEX tasks_priority_rank ON tasks(priority_rank);
 `;
 
+/**
+ * Migration 7 (GEN-274, custom fields): the space's field definitions (field_defs) and the values they hold on
+ * tasks, epics, milestones and projects (field_values). Nothing is seeded: an admin creates a field.
+ *
+ * `type` and `entity_type` accept every kind the design names, so a later type or kind needs no migration of the
+ * existing data; the service layer accepts only `number` and wires only tasks (the other kinds follow in their own
+ * changes). A number lives in value_num (REAL, indexed by field for sort and range filters), text in value_text.
+ * A cleared value is a deleted row.
+ *
+ * field_values has no foreign key to its entity (the entity is one of four tables), so a trigger per kind deletes
+ * its values when the entity goes, a cascade of a project's or an epic's tasks included. Triggers live in the
+ * database, so an older build's deletes clear the values too. Additive: an older build never reads either table,
+ * so this is compatible from 1. Its import replaces tasks but doesn't carry the values: roll back before
+ * importing, not after.
+ */
+export const SPACE_V7 = /* sql */ `
+CREATE TABLE field_defs (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  key         TEXT NOT NULL UNIQUE CHECK (length(key) BETWEEN 1 AND 40),
+  name        TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 80),
+  type        TEXT NOT NULL CHECK (type IN ('number', 'text', 'date', 'select')),
+  scope       TEXT NOT NULL DEFAULT 'all' CHECK (scope IN ('all', 'task', 'epic', 'milestone', 'project')),
+  position    INTEGER NOT NULL DEFAULT 0,
+  archived_at TEXT,
+  created_at  TEXT NOT NULL,
+  updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE field_values (
+  field_id    INTEGER NOT NULL REFERENCES field_defs(id) ON DELETE CASCADE,
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('task', 'epic', 'milestone', 'project')),
+  entity_id   INTEGER NOT NULL,
+  value_num   REAL,
+  value_text  TEXT,
+  updated_at  TEXT NOT NULL,
+  updated_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  PRIMARY KEY (field_id, entity_type, entity_id)
+) WITHOUT ROWID;
+CREATE INDEX field_values_num ON field_values(field_id, value_num);
+CREATE INDEX field_values_entity ON field_values(entity_type, entity_id);
+
+CREATE TRIGGER field_values_task_deleted AFTER DELETE ON tasks BEGIN
+  DELETE FROM field_values WHERE entity_type = 'task' AND entity_id = OLD.id;
+END;
+CREATE TRIGGER field_values_epic_deleted AFTER DELETE ON epics BEGIN
+  DELETE FROM field_values WHERE entity_type = 'epic' AND entity_id = OLD.id;
+END;
+CREATE TRIGGER field_values_milestone_deleted AFTER DELETE ON milestones BEGIN
+  DELETE FROM field_values WHERE entity_type = 'milestone' AND entity_id = OLD.id;
+END;
+CREATE TRIGGER field_values_project_deleted AFTER DELETE ON projects BEGIN
+  DELETE FROM field_values WHERE entity_type = 'project' AND entity_id = OLD.id;
+END;
+`;
+
 const MIGRATIONS: ReadonlyArray<Migration> = [
   { up: (db) => db.exec(SPACE_V1) },
   { up: (db) => db.exec(SPACE_V2), compatibleFrom: 1 },
@@ -380,6 +435,7 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
   { up: (db) => db.exec(SPACE_V4), compatibleFrom: 1 },
   { up: (db) => db.exec(SPACE_V5), compatibleFrom: 1 },
   { up: (db) => db.exec(SPACE_V6), compatibleFrom: 1 },
+  { up: (db) => db.exec(SPACE_V7), compatibleFrom: 1 },
 ];
 
 export const SPACE_MIGRATIONS: MigrationSet = { schema: 'space', migrations: MIGRATIONS };
