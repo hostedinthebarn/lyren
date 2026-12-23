@@ -299,6 +299,12 @@ make the smallest possible fix, keep exported signatures backwards compatible, a
   space's database and `ctx.directoryDb` the directory's; `ctx.config.dataDir` is a temp dir, removed after
   the test, when every space's fold columns are checked). The directory or a space alone:
   `server/test/support/{directoryHarness,spaceHarness}.ts`. Run with `npx vitest run server/test/<file>`.
+- Deployment values are configuration, never constants (HL-12): plan names and limits (members, spaces),
+  prices, merchant-of-record and billing ids, and our own domains and org names come from env or settings
+  (`PUBLIC_URL`, `INSTANCE_NAME`, `WEBAUTHN_RP_ID`, the mail settings, and the same route for plan limits and
+  prices), and copy lives in i18n or content. `server/test/deploymentValues.test.ts` fails on such a literal in
+  `server/src`, `web/src` or `shared/src` (tests and Markdown excluded). Its `KNOWN` ratchet is empty: fix the
+  code, never add to the list.
 
 ## 5. Domain rules
 
