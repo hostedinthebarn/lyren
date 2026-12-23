@@ -31,8 +31,8 @@ export const ROW_WEIGHTS = {
   work_logs: 3,
   activity: 3,
   boards: 2,
-  // Custom fields (migration 7): the import writes none yet (the archive carries none until GEN-483); a replace deletes
-  // every value by trigger, counted in rowsToDelete.
+  // Custom fields (migration 7): the import writes none yet (the archive carries none until GEN-483), and a replace is
+  // refused while any value exists (assertNoCustomValues, commit.ts), so none is deleted by trigger either.
   field_defs: 2,
   field_values: 3,
   settings: 2,

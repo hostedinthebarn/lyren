@@ -150,7 +150,8 @@ export function planCustomWrite(
       .all<FieldDefRow>(`SELECT * FROM field_defs WHERE key IN (SELECT value FROM json_each(:keys))`, { keys: jsonList(keys) })
       .map((d) => [d.key, d]),
   );
-  const current = readCustomValues(db, entity, [entityId]).get(entityId) ?? {};
+  // A Map, not the plain object: a key such as `constructor` must not find Object.prototype's property.
+  const current = new Map(Object.entries(readCustomValues(db, entity, [entityId]).get(entityId) ?? {}));
   for (const key of keys) {
     const def = defs.get(key);
     const where = path(`custom.${key}`);
@@ -160,7 +161,7 @@ export function planCustomWrite(
       throw badRequest(`Field “${key}” doesn't apply to ${entity}s`, [{ path: where, message: `Applies to ${def.scope} only` }]);
     }
     const value = patch![key]!;
-    const before = current[key] ?? null;
+    const before = current.get(key) ?? null;
     if (value === before) continue;
     plan.writes.push({ fieldId: def.id, value });
     plan.changes.push({ field: `custom:${key}`, from: before, to: value });
