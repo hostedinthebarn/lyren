@@ -16,7 +16,7 @@ export interface Rule { name: string; pattern: RegExp; skipReplacements?: boolea
 
 // After a name: an optional closing quote and TypeScript type, then `:` or `=`.
 const ASSIGNED = `["']?\\s*(?::\\s*number\\s*=|[:=])\\s*`;
-// `x.replace(/a/, '$12')`: there `$12` is a capture group, not a price, so that one string is blanked first.
+// `x.replace(/a/, '$12')`: there `$12` is a capture group, not a price, so `$1` to `$99` are dropped from that string first.
 const REPLACEMENT = /(\.replace(?:All)?\(\s*(?:\/(?:\\.|[^/\\\n])+\/[a-z]*|'[^'\n]*'|"[^"\n]*"|[\w.]+)\s*,\s*)(['"`])(?:(?!\2)[^\n])*\2/g;
 
 // Built from parts so this file is not itself a hit for anything that greps for the values.
@@ -36,7 +36,7 @@ export const RULES: Rule[] = [
   // Prices: a currency amount, or a non-zero price or cents constant. A bare number with no such name can't be told
   // from any other number, so it isn't caught.
   { name: 'price literal', pattern: /(?<!\w)[$€£]\s?\d+(\.\d{2})?(?!\w)/, skipReplacements: true },
-  { name: 'price constant', pattern: new RegExp(`\\b\\w*([pP]rice|PRICE|\\bcents|[a-z\\d_]Cents|_cents|CENTS)\\w*${ASSIGNED}[1-9]`) },
+  { name: 'price constant', pattern: new RegExp(`\\b\\w*([pP]rice|PRICE|\\bcents|[a-z\\d_]Cents|_cents|CENTS)\\w*${ASSIGNED}(?!0+(?:\\.0+)?(?![\\d.]))\\d`) },
   // Merchant-of-record and billing provider identifiers.
   { name: 'billing provider id', pattern: /\b(pri|prod|ctm|sub|txn)_[0-9a-z]{20,}\b/i },
 ];
@@ -57,7 +57,7 @@ export function scan(files: Array<{ rel: string; text: string }>): string[] {
   const hits: string[] = [];
   for (const f of files) {
     for (const rule of RULES) {
-      const text = rule.skipReplacements ? f.text.replace(REPLACEMENT, '$1$2$2') : f.text;
+      const text = rule.skipReplacements ? f.text.replace(REPLACEMENT, (call) => call.replace(/\$\d{1,2}/g, '')) : f.text;
       if (rule.pattern.test(text)) hits.push(`${f.rel} :: ${rule.name}`);
     }
   }
@@ -108,6 +108,8 @@ describe('deployment values stay out of the code (HL-12)', () => {
       'const priceCents = 1200;',
       'const priceCents: number = 1200;',
       'const TEAM_PRICE = 12;',
+      'const price = 0.99;',
+      "template.replace('PRICE', '€12/month');",
       "const p = 'pri_" + "01h8abcdefghijklmnopqrstuv';",
     ];
     for (const text of planted) {
@@ -117,7 +119,7 @@ describe('deployment values stay out of the code (HL-12)', () => {
 
   it('does not flag ordinary code', () => {
     const ok = ["const free = items.filter(Boolean);", 'const title = t("plan.free");', "const n = 5;",
-      'const teamSize = 3;', 'const teamId = 1;', 'const freeze = 0;', 'const amount = 0;', 'let price = 0;',
+      'const teamSize = 3;', 'const teamId = 1;', 'const freeze = 0;', 'const amount = 0;', 'let price = 0;', 'let price = 0.00;',
       'const accents = 3;', 'const plan: number = 5;', "x.replace(/a/, '$12');", "x.replaceAll('a', '$1');", "line.replace(pattern, '$1');"];
     for (const text of ok) expect(scan([{ rel: 'x.ts', text }]), text).toEqual([]);
   });
