@@ -34,7 +34,7 @@ import type { z } from 'zod';
 import type { Db } from '../../core/db';
 import { fold } from '../../core/fold';
 import { withDeferredForeignKeys } from '../../core/migrate';
-import { badRequest, limitDetails } from '../../http/errors';
+import { badRequest, conflict, limitDetails } from '../../http/errors';
 import { compareText } from '../../services/sql';
 import { importCounts, referencedUsers } from './analysis';
 import { INSERT_BATCH_ROWS, noRows, type TableRows } from './estimate';
@@ -200,11 +200,26 @@ const withoutProto = (key: string, value: unknown) => (key === '__proto__' ? und
 /** completedAt invariant: set (kept, else now) while closed; NULL otherwise. */
 const closedAt = (closed: boolean, completedAt: string | null, now: string) => (closed ? (completedAt ?? now) : null);
 
+/**
+ * Custom field values (migration 7) are not in the archive yet (GEN-483), so a replace would delete them for good.
+ * Until the archive carries them, a replace is refused while any value exists: never lose values silently.
+ */
+export function assertNoCustomValues(db: Db): void {
+  const n = db.get<{ n: number }>('SELECT count(*) AS n FROM field_values')!.n;
+  if (n > 0) {
+    throw conflict(
+      `This space has ${n} custom field value${n === 1 ? '' : 's'}, and an import cannot carry them yet, so replacing the space would delete them. Clear the values first, or import into a new space.`,
+    );
+  }
+}
+
 /** Replace the space's content with the plan's (see the header); throws 400 on a failed integrity check. */
 export function writeImport(db: Db, plan: ImportPlan, o: { now: string; safety: SafetyPointDTO | null }): StoredImport {
   const { archive: d, importerId, targets } = plan;
   const { now } = o;
   return withDeferredForeignKeys(db, () => {
+    // Inside the write transaction, so no other connection can add a value between the check and the delete.
+    assertNoCustomValues(db);
     // 1. Everything goes.
     for (const table of DELETE_ORDER) db.run(`DELETE FROM ${table}`);
     db.run("DELETE FROM settings WHERE substr(key, 1, 1) <> '_'");
