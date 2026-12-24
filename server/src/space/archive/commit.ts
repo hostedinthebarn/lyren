@@ -217,8 +217,9 @@ export function assertNoCustomValues(db: Db): void {
 export function writeImport(db: Db, plan: ImportPlan, o: { now: string; safety: SafetyPointDTO | null }): StoredImport {
   const { archive: d, importerId, targets } = plan;
   const { now } = o;
-  assertNoCustomValues(db);
   return withDeferredForeignKeys(db, () => {
+    // Inside the write transaction, so no other connection can add a value between the check and the delete.
+    assertNoCustomValues(db);
     // 1. Everything goes.
     for (const table of DELETE_ORDER) db.run(`DELETE FROM ${table}`);
     db.run("DELETE FROM settings WHERE substr(key, 1, 1) <> '_'");
