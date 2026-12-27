@@ -11,6 +11,7 @@ import { useTaskLink, useTaskQuery } from '../../api/tasks';
 import { DueDateLabel, StatusIcon, taskIsClosed } from '../../components/domain';
 import { Button, IconButton, Picker, toast, type PickerOption } from '../../components/ui';
 import { useOpenTask } from '../../lib/taskLinks';
+import { dependencyLinkRequest, type DependencySide } from './dependencyLinks';
 
 export interface TaskDependenciesProps {
   task: TaskDTO;
@@ -27,8 +28,8 @@ export function TaskDependencies({ task, readOnly = false }: TaskDependenciesPro
   );
   const byId = new Map((linked.data?.tasks ?? []).map((t) => [t.id, t]));
   const link = useTaskLink();
-  const change = (id: number, blockerId: number, remove = false) =>
-    link.mutate({ id, blockerId, remove }, { onError: (err) => toast.error(err) });
+  const change = (other: number, side: DependencySide, remove: boolean) =>
+    link.mutate(dependencyLinkRequest(task.id, other, side, remove), { onError: (err) => toast.error(err) });
 
   if (readOnly && ids.length === 0) return null;
   return (
@@ -43,11 +44,11 @@ export function TaskDependencies({ task, readOnly = false }: TaskDependenciesPro
         byId={byId}
         today={today}
         readOnly={readOnly}
-        onRemove={(other) => change(task.id, other)}
+        onRemove={(other) => change(other, 'blockedBy', true)}
         picker={{
           title: 'Add a blocker',
           exclude: new Set([task.id, ...task.blockedBy, ...task.blocks]),
-          onPick: (other) => change(task.id, other),
+          onPick: (other) => change(other, 'blockedBy', false),
         }}
       />
       <LinkGroup
@@ -57,11 +58,11 @@ export function TaskDependencies({ task, readOnly = false }: TaskDependenciesPro
         byId={byId}
         today={today}
         readOnly={readOnly}
-        onRemove={(other) => change(other, task.id, true)}
+        onRemove={(other) => change(other, 'blocks', true)}
         picker={{
           title: 'Add a task it blocks',
           exclude: new Set([task.id, ...task.blockedBy, ...task.blocks]),
-          onPick: (other) => change(other, task.id),
+          onPick: (other) => change(other, 'blocks', false),
         }}
       />
     </section>
