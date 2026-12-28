@@ -113,6 +113,30 @@ function* prioritizationPiece(db: Db): Generator<string> {
   })}`;
 }
 
+/**
+ * The optional `fieldDefs` and `fieldValues` keys (GEN-483): written only when the space has a field, so an archive
+ * of a space without fields is what it was before. Values are read whole, as the prioritization rows are.
+ */
+function* fieldsPiece(db: Db): Generator<string> {
+  const defs = db.all<{ id: number; key: string; name: string; type: string; scope: string; position: number;
+    archived_at: string | null; created_at: string; updated_at: string }>(
+    'SELECT id, key, name, type, scope, position, archived_at, created_at, updated_at FROM field_defs ORDER BY id',
+  );
+  if (defs.length === 0) return;
+  const values = db.all<{ field_id: number; entity_type: string; entity_id: number; value_num: number | null;
+    value_text: string | null; updated_at: string }>(
+    'SELECT field_id, entity_type, entity_id, value_num, value_text, updated_at FROM field_values ORDER BY field_id, entity_type, entity_id',
+  );
+  yield `,"fieldDefs":${JSON.stringify(defs.map((d) => ({
+    id: d.id, key: d.key, name: d.name, type: d.type, scope: d.scope, position: d.position,
+    archivedAt: d.archived_at, createdAt: d.created_at, updatedAt: d.updated_at,
+  })))}`;
+  yield `,"fieldValues":${JSON.stringify(values.map((v) => ({
+    fieldId: v.field_id, entityType: v.entity_type, entityId: v.entity_id, valueNum: v.value_num,
+    valueText: v.value_text, updatedAt: v.updated_at,
+  })))}`;
+}
+
 /** The archive of the space in `db` as JSON text, in pieces (see the header). */
 export function* archivePieces(db: Db, info: ArchiveInfo): Generator<string> {
   // Each task's blockers (task dependencies), written on the task as `blockedBy`: one read of the links.
@@ -261,6 +285,7 @@ export function* archivePieces(db: Db, info: ArchiveInfo): Generator<string> {
     toBoardDTO,
   );
   yield* prioritizationPiece(db);
+  yield* fieldsPiece(db);
   yield '}';
 }
 

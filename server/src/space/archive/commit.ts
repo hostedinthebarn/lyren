@@ -129,6 +129,8 @@ export function rowsToInsert(plan: ImportPlan): TableRows {
     prioritization_sets: archive.prioritization.sets.length,
     prioritization_items: archive.prioritization.items.length,
     prioritization_comparisons: archive.prioritization.comparisons.length,
+    field_defs: archive.fieldDefs.length,
+    field_values: archive.fieldValues.length,
     comments: counts.comments,
     work_logs: counts.worklogs,
     activity: counts.activity,
@@ -177,6 +179,8 @@ const DELETE_ORDER = [
   'tasks',
   'task_tags',
   'task_links',
+  'field_values',
+  'field_defs',
   'prioritization_comparisons',
   'prioritization_items',
   'prioritization_sets',
@@ -192,7 +196,7 @@ const DELETE_ORDER = [
 ] as const;
 
 /** Domain tables with an AUTOINCREMENT id (everything but task_tags and task_links). */
-const SEQUENCED = DELETE_ORDER.filter((t) => t !== 'task_tags' && t !== 'task_links' && t !== 'prioritization_items');
+const SEQUENCED = DELETE_ORDER.filter((t) => t !== 'task_tags' && t !== 'task_links' && t !== 'prioritization_items' && t !== 'field_values');
 
 /** A JSON.stringify replacer that leaves out `__proto__` keys (activity data is the file's object, validate.ts). */
 const withoutProto = (key: string, value: unknown) => (key === '__proto__' ? undefined : value);
@@ -201,14 +205,16 @@ const withoutProto = (key: string, value: unknown) => (key === '__proto__' ? und
 const closedAt = (closed: boolean, completedAt: string | null, now: string) => (closed ? (completedAt ?? now) : null);
 
 /**
- * Custom field values (migration 7) are not in the archive yet (GEN-483), so a replace would delete them for good.
- * Until the archive carries them, a replace is refused while any value exists: never lose values silently.
+ * Custom field values (migration 7) can only be replaced by an archive that carries them (GEN-483). An archive
+ * without the fields keys (written before fields) would delete the space's values for good, so the replace is
+ * refused while any value exists: never lose values silently.
  */
-export function assertNoCustomValues(db: Db): void {
+export function assertNoCustomValues(db: Db, archive: { carriesFields: boolean }): void {
+  if (archive.carriesFields) return;
   const n = db.get<{ n: number }>('SELECT count(*) AS n FROM field_values')!.n;
   if (n > 0) {
     throw conflict(
-      `This space has ${n} custom field value${n === 1 ? '' : 's'}, and an import cannot carry them yet, so replacing the space would delete them. Clear the values first, or import into a new space.`,
+      `This space has ${n} custom field value${n === 1 ? '' : 's'}, and this archive has no fields, so replacing the space would delete them. Import an archive exported after custom fields, or import into a new space.`,
     );
   }
 }
@@ -219,7 +225,7 @@ export function writeImport(db: Db, plan: ImportPlan, o: { now: string; safety: 
   const { now } = o;
   return withDeferredForeignKeys(db, () => {
     // Inside the write transaction, so no other connection can add a value between the check and the delete.
-    assertNoCustomValues(db);
+    assertNoCustomValues(db, d);
     // 1. Everything goes.
     for (const table of DELETE_ORDER) db.run(`DELETE FROM ${table}`);
     db.run("DELETE FROM settings WHERE substr(key, 1, 1) <> '_'");
@@ -511,6 +517,39 @@ export function writeImport(db: Db, plan: ImportPlan, o: { now: string; safety: 
         winner: c.winner,
         answered_by: null,
         answered_at: c.answeredAt,
+      })),
+    );
+
+    // Custom fields (GEN-483): the definitions keep their ids, so each value's field resolves; values keep their
+    // entity ids too, as every row does. Nobody is named as who set a value (updated_by stays empty).
+    insertRows(
+      db,
+      'field_defs',
+      ['id', 'key', 'name', 'type', 'scope', 'position', 'archived_at', 'created_at', 'updated_at'],
+      d.fieldDefs.map((f) => ({
+        id: f.id,
+        key: f.key,
+        name: f.name,
+        type: f.type,
+        scope: f.scope,
+        position: f.position,
+        archived_at: f.archivedAt,
+        created_at: f.createdAt,
+        updated_at: f.updatedAt,
+      })),
+    );
+    insertRows(
+      db,
+      'field_values',
+      ['field_id', 'entity_type', 'entity_id', 'value_num', 'value_text', 'updated_at', 'updated_by'],
+      d.fieldValues.map((v) => ({
+        field_id: v.fieldId,
+        entity_type: v.entityType,
+        entity_id: v.entityId,
+        value_num: v.valueNum,
+        value_text: v.valueText,
+        updated_at: v.updatedAt,
+        updated_by: null,
       })),
     );
 

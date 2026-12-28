@@ -13,16 +13,20 @@
 // What passes becomes an ImportArchive: v1 rows have the v2 shapes without provenance, activity whose task or
 // project is missing is dropped, and a defaultBoardId naming no board of the file becomes null.
 
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   ARCHIVE_FORMAT,
   ARCHIVE_FORMAT_VERSION,
+  archiveFieldDefSchema,
+  archiveFieldValueSchema,
   archiveFrameSchema,
   archivePrioritizationSchema,
   archiveRowSchemas,
   archiveUserSchema,
   EXPORT_FORMAT,
   formatVersionText,
+  type ArchiveFieldDef,
+  type ArchiveFieldValue,
   type ArchiveParsed,
   type ArchivePrioritization,
 } from '@shared/archive';
@@ -72,6 +76,11 @@ export interface ImportArchive {
   boards: ArchiveParsed['boards'];
   /** Pairwise prioritization (HL-5); v2 files only, and empty when the file has none. */
   prioritization: ArchivePrioritization;
+  /** Custom field definitions and their values (GEN-483); empty when the file has none. */
+  fieldDefs: ArchiveFieldDef[];
+  fieldValues: ArchiveFieldValue[];
+  /** Whether the file carries the fields keys at all. An archive without them cannot carry values (see commit.ts). */
+  carriesFields: boolean;
 }
 
 /** The format the analysis names (ImportAnalysisDTO.format). */
@@ -107,7 +116,70 @@ export function validateArchive(body: unknown): ImportArchive {
   }
   const archive = checkIntegrity(version, readRows(version, body));
   archive.prioritization = readPrioritization(body.prioritization, archive);
+  readFields(body, archive);
   return archive;
+}
+
+/**
+ * The optional `fieldDefs` and `fieldValues` keys (GEN-483): their shape, then that each value names a definition and
+ * an entity of the file, matches the definition's type and scope, and appears once. Sets the archive's fields.
+ */
+function readFields(body: Record<string, unknown>, archive: ImportArchive): void {
+  archive.fieldDefs = [];
+  archive.fieldValues = [];
+  archive.carriesFields = false;
+  if (archive.version !== 2 || (body.fieldDefs === undefined && body.fieldValues === undefined)) return;
+  archive.carriesFields = true;
+  const defsParsed = z.array(archiveFieldDefSchema).safeParse(body.fieldDefs ?? []);
+  const valuesParsed = z.array(archiveFieldValueSchema).safeParse(body.fieldValues ?? []);
+  const bad = !defsParsed.success ? defsParsed.error : !valuesParsed.success ? valuesParsed.error : null;
+  if (bad) {
+    const first = bad.issues[0]!;
+    throw badRequest(`Invalid export file (fields): ${first.path.join('.')}: ${first.message}`, [issueDetail(first, 'fields')]);
+  }
+  const defs = defsParsed.success ? defsParsed.data : [];
+  const values = valuesParsed.success ? valuesParsed.data : [];
+  const problems: Problem[] = [];
+  const add = (path: string, message: string) => {
+    if (problems.length < MAX_PROBLEMS) problems.push({ path: `fields.${path}`, message });
+  };
+  const defById = new Map<number, ArchiveFieldDef>();
+  const keys = new Set<string>();
+  defs.forEach((d, i) => {
+    if (defById.has(d.id)) add(`fieldDefs.${i}.id`, `Duplicate field id ${d.id}`);
+    if (keys.has(d.key)) add(`fieldDefs.${i}.key`, `Duplicate field key ${d.key}`);
+    defById.set(d.id, d);
+    keys.add(d.key);
+  });
+  const entityIds: Record<ArchiveFieldValue['entityType'], Set<number>> = {
+    task: new Set(archive.tasks.map((t) => t.id)),
+    epic: new Set(archive.epics.map((e) => e.id)),
+    milestone: new Set(archive.milestones.map((m) => m.id)),
+    project: new Set(archive.projects.map((p) => p.id)),
+  };
+  const pairs = new Set<string>();
+  values.forEach((v, i) => {
+    const def = defById.get(v.fieldId);
+    if (!def) return add(`fieldValues.${i}.fieldId`, `Field ${v.fieldId} is not in fieldDefs`);
+    if (!entityIds[v.entityType].has(v.entityId)) add(`fieldValues.${i}.entityId`, `The file has no ${v.entityType} ${v.entityId}`);
+    if (def.scope !== 'all' && def.scope !== v.entityType) add(`fieldValues.${i}.entityType`, `Field ${def.key} is for ${def.scope}s`);
+    const numeric = def.type === 'number';
+    if (numeric ? v.valueNum === null || v.valueText !== null : v.valueText === null || v.valueNum !== null) {
+      add(`fieldValues.${i}`, `Field ${def.key} (${def.type}) takes ${numeric ? 'a number' : 'text'}`);
+    }
+    const pair = `${v.fieldId}:${v.entityType}:${v.entityId}`;
+    if (pairs.has(pair)) add(`fieldValues.${i}`, `Duplicate value for field ${def.key} on ${v.entityType} ${v.entityId}`);
+    pairs.add(pair);
+  });
+  if (problems.length > 0) {
+    const count = problems.length;
+    throw badRequest(
+      `The export file is inconsistent (${count} problem${count === 1 ? '' : 's'}): ${problems[0]!.message}`,
+      limitDetails(problems, MAX_PROBLEMS, count),
+    );
+  }
+  archive.fieldDefs = defs;
+  archive.fieldValues = values;
 }
 
 /** The optional `prioritization` key: its shape, then that its rows agree with each other and the tasks' ranks. */
@@ -364,6 +436,9 @@ function checkIntegrity(version: 1 | 2, { frame, rows }: { frame: Frame; rows: R
     ...d,
     version,
     prioritization: { sets: [], items: [], comparisons: [] },
+    fieldDefs: [],
+    fieldValues: [],
+    carriesFields: false,
     exportedAt: frame.exportedAt,
     appVersion: frame.appVersion,
     space: space && { name: space.name, exportedBy: space.exportedBy },

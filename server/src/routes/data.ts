@@ -86,10 +86,10 @@ export function dataRoutes({ db, config, space }: Deps) {
 
   r.post('/import/analyze', async (c) => {
     const user = currentUser(c);
-    if (c.var.importMode === 'replace') assertNoCustomValues(db);
     const started = await directory.reserveImport({ spaceId: space.id, userId: user.id, step: 'start', rowWrites: 0 });
     if (!started.ok) throw refusal(started);
     const { archive } = await readImportRequest(c, config);
+    if (c.var.importMode === 'replace') assertNoCustomValues(db, archive);
     const candidates = await candidatesFor(archive, user.id);
     // Estimated as the suggestions would map the users (at most one mirror row each, whatever the mapping).
     const suggestions = suggestTargets(archive, candidates, user.id);
@@ -135,10 +135,10 @@ export function dataRoutes({ db, config, space }: Deps) {
       return c.json<ImportResultDTO>(stored.result);
     }
 
-    if (mode === 'replace') assertNoCustomValues(db);
     const started = await directory.reserveImport({ spaceId: space.id, userId: user.id, step: 'start', rowWrites: 0 });
     if (!started.ok) throw refusal(started);
     const { archive, mapping } = await readImportRequest(c, config);
+    if (mode === 'replace') assertNoCustomValues(db, archive);
     const candidates = await candidatesFor(archive, user.id);
     const plan = planImport(archive, { mapping: readMapping(mapping), candidates, importerId: user.id });
     const rowWrites = estimateRowWrites(rowsToInsert(plan), rowsToDelete(db));

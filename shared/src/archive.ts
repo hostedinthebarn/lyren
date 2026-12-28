@@ -114,6 +114,38 @@ export const archivePrioritizationSchema = z.object({
 });
 export type ArchivePrioritization = z.output<typeof archivePrioritizationSchema>;
 
+/**
+ * Custom field definitions (GEN-483, migration 7): optional, absent when the space has none, so archives written
+ * before fields are what they were. Ids are the space's own, like every other row's.
+ */
+export const archiveFieldDefSchema = z.object({
+  id: exportIdSchema,
+  key: z.string().min(1).max(40),
+  name: z.string().trim().min(1).max(80),
+  type: z.enum(['number', 'text', 'date', 'select']),
+  scope: z.enum(['all', 'task', 'epic', 'milestone', 'project']),
+  position: z.number().int().min(0).max(IMPORT_INT_MAX),
+  archivedAt: exportTimestampSchema.nullable(),
+  createdAt: exportTimestampSchema,
+  updatedAt: exportTimestampSchema,
+});
+
+/**
+ * A field's value on one entity (GEN-483). `valueNum` holds a number, `valueText` text; the server checks that the
+ * one matches the field's type. `updatedBy` is not carried: a value keeps its time, not who set it.
+ */
+export const archiveFieldValueSchema = z.object({
+  fieldId: exportIdSchema,
+  entityType: z.enum(['task', 'epic', 'milestone', 'project']),
+  entityId: exportIdSchema,
+  valueNum: z.number().finite().nullable(),
+  valueText: z.string().max(2000).nullable(),
+  updatedAt: exportTimestampSchema,
+});
+
+export type ArchiveFieldDef = z.output<typeof archiveFieldDefSchema>;
+export type ArchiveFieldValue = z.output<typeof archiveFieldValueSchema>;
+
 /** The fields of an archive besides its users and tables. */
 const archiveHeader = {
   format: z.literal(ARCHIVE_FORMAT),
@@ -146,12 +178,16 @@ export const spaceArchiveSchema = z.object({
   activity: exportTableList('activity', archiveRowSchemas.activity),
   boards: exportTableList('boards', archiveRowSchemas.boards),
   prioritization: archivePrioritizationSchema.optional(),
+  fieldDefs: z.array(archiveFieldDefSchema).max(10_000).optional(),
+  fieldValues: z.array(archiveFieldValueSchema).max(1_000_000).optional(),
 });
 
 /** An archive with its users and rows left unchecked: the header, and each list within its cap. */
 export const archiveFrameSchema = z.object({
   ...archiveHeader,
   users: z.array(z.unknown()).max(ARCHIVE_USERS_MAX),
+  fieldDefs: z.array(z.unknown()).max(10_000).optional(),
+  fieldValues: z.array(z.unknown()).max(1_000_000).optional(),
   ...(Object.fromEntries(EXPORT_TABLES.map((table) => [table, exportTableList(table, z.unknown())])) as Record<
     ExportTable,
     z.ZodArray<z.ZodUnknown>
