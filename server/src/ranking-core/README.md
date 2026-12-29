@@ -20,4 +20,10 @@ Lyren's own needs are in `index.ts`, a thin adapter:
 
 The service layer (`server/src/services/prioritize.ts`) uses only the adapter.
 
+**Several voters (HL-10).** The engine takes one answer per pair, so the service pools before calling it: per pair the
+task with more votes wins and an equal count is a tie (every vote counts the same). Choice made over running the
+engine per voter and summing ranks: the engine's questions, ranks and scores stay the single-voter ones, one voter is
+identical to before, and the engine file is untouched. A voter's own question sequence comes from `nextPair` fed only
+that voter's answers.
+
 Packaging this as a shared package instead of a copy is HL-11.

@@ -428,6 +428,45 @@ CREATE TRIGGER field_values_project_deleted AFTER DELETE ON projects BEGIN
 END;
 `;
 
+/**
+ * Migration 8 (HL-10, multi-member voting): every member answers a pair on their own, so a comparison is one row per
+ * (set, pair, voter) instead of per (set, pair). `voter_key` names the voter and stays when the account goes
+ * (answered_by is then NULL: a former member): the user id as text, `legacy` for an answer from before this
+ * migration with no author, and `import:<n>` for a voter an archive carried without a name.
+ *
+ * The table is rebuilt (create, copy, drop, rename); nothing references it, so migration rule 6 holds. Every
+ * existing answer becomes that voter's own, so a one-voter set ranks exactly as before. A project's results are
+ * anonymous unless projects.prioritize_named_votes is 1 (Gary, 2026-12-28: a project setting, default anonymous).
+ *
+ * NOT additive: an older build writes an answer with ON CONFLICT (set_id, task_lo, task_hi), which the new table
+ * no longer has, so it would fail on every answer. compatibleFrom is therefore this migration's own number: a
+ * rolled-back build refuses the database instead of half working. Roll back by restoring the pre-upgrade snapshot.
+ */
+export const SPACE_V8 = /* sql */ `
+CREATE TABLE prioritization_comparisons_v8 (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  set_id      INTEGER NOT NULL REFERENCES prioritization_sets(id) ON DELETE CASCADE,
+  task_lo     INTEGER NOT NULL,
+  task_hi     INTEGER NOT NULL,
+  winner      INTEGER,                                -- task_lo, task_hi, or NULL for a tie
+  voter_key   TEXT NOT NULL,                          -- who answered; survives the account (see above)
+  answered_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  answered_at TEXT NOT NULL,
+  UNIQUE (set_id, task_lo, task_hi, voter_key),
+  CHECK (task_lo < task_hi),
+  CHECK (winner IS NULL OR winner = task_lo OR winner = task_hi)
+);
+INSERT INTO prioritization_comparisons_v8 (id, set_id, task_lo, task_hi, winner, voter_key, answered_by, answered_at)
+  SELECT id, set_id, task_lo, task_hi, winner, COALESCE(CAST(answered_by AS TEXT), 'legacy'), answered_by, answered_at
+    FROM prioritization_comparisons;
+DROP TABLE prioritization_comparisons;
+ALTER TABLE prioritization_comparisons_v8 RENAME TO prioritization_comparisons;
+DELETE FROM sqlite_sequence WHERE name = 'prioritization_comparisons' AND seq = 0; -- the rename leaves an empty table's counter behind; v6 had none
+CREATE INDEX prioritization_comparisons_set ON prioritization_comparisons(set_id);
+
+ALTER TABLE projects ADD COLUMN prioritize_named_votes INTEGER NOT NULL DEFAULT 0 CHECK (prioritize_named_votes IN (0, 1));
+`;
+
 const MIGRATIONS: ReadonlyArray<Migration> = [
   { up: (db) => db.exec(SPACE_V1) },
   { up: (db) => db.exec(SPACE_V2), compatibleFrom: 1 },
@@ -436,6 +475,7 @@ const MIGRATIONS: ReadonlyArray<Migration> = [
   { up: (db) => db.exec(SPACE_V5), compatibleFrom: 1 },
   { up: (db) => db.exec(SPACE_V6), compatibleFrom: 1 },
   { up: (db) => db.exec(SPACE_V7), compatibleFrom: 1 },
+  { up: (db) => db.exec(SPACE_V8) }, // compatibleFrom defaults to 8: see SPACE_V8
 ];
 
 export const SPACE_MIGRATIONS: MigrationSet = { schema: 'space', migrations: MIGRATIONS };

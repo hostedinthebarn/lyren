@@ -110,7 +110,7 @@ export const GATE_RULES: Readonly<Record<string, GateRule>> = {
   'GET /api/worklogs': view(),
   'GET /api/activity': view(),
 
-  // Pairwise prioritization (HL-5): members answer; viewers only read. Confirming writes tasks.priority_rank on
+  // Pairwise prioritization (HL-5, HL-10): every member answers, each on their own; viewers only read. Confirming writes tasks.priority_rank on
   // every task of the set, so it is admins only (Gary, 2026-11-27).
   'GET /api/prioritize/sets': view(),
   'POST /api/prioritize/sets': edit(),
@@ -121,6 +121,9 @@ export const GATE_RULES: Readonly<Record<string, GateRule>> = {
   'DELETE /api/prioritize/sets/:id/choices/:a/:b': remove(),
   'GET /api/prioritize/sets/:id/result': view(),
   'POST /api/prioritize/sets/:id/confirm': edit('admin'),
+  // Whether a project's results name who voted (HL-10): readable by all, changed by admins.
+  'GET /api/prioritize/projects/:id/settings': view(),
+  'PUT /api/prioritize/projects/:id/settings': edit('admin'),
 
   'GET /api/boards': view(),
   'POST /api/boards': edit(),

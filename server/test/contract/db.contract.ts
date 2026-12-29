@@ -661,11 +661,12 @@ export function defineDbContract(kind: Db['kind'], withDb: WithDb, options: DbCo
             'webauthn_challenges',
           ],
           triggers: [],
+          compatibleFrom: '1',
         },
         {
           set: SPACE_MIGRATIONS,
-          // Migration 4 adds task_links (task dependencies), migration 5 tasks.assignee_id and its index, migration 6 the prioritization tables and tasks.priority_rank, migration 7 the custom field tables.
-          ddl: SPACE_V1 + SPACE_V4 + SPACE_V5 + SPACE_V6 + SPACE_V7,
+          // Migration 4 adds task_links (task dependencies), migration 5 tasks.assignee_id and its index, migration 6 the prioritization tables and tasks.priority_rank, migration 7 the custom field tables. Migration 8 rebuilds prioritization_comparisons under the same name and index, so the names stay those of 1 to 7.
+          ddl: SPACE_V1 + SPACE_V4 + SPACE_V5 + SPACE_V6 + SPACE_V7 + 'CREATE INDEX prioritization_comparisons_set',
           tables: [
             '_meta', 'activity', 'boards', 'comments', 'epics', 'field_defs', 'field_values', 'milestones', 'prioritization_comparisons', 'prioritization_items', 'prioritization_sets', 'projects', 'settings', 'statuses', 'tags',
             'task_links', 'task_tags', 'tasks', 'users', 'work_logs',
@@ -677,14 +678,16 @@ export function defineDbContract(kind: Db['kind'], withDb: WithDb, options: DbCo
             'field_values_project_deleted', 'field_values_task_deleted', 'task_tags_deleted', 'task_tags_inserted', 'task_tags_updated',
             'work_logs_deleted', 'work_logs_inserted', 'work_logs_updated',
           ],
+          // Migration 8 (HL-10) is not additive: an older build cannot answer a pair, so it refuses the database.
+          compatibleFrom: '8',
         },
       ];
 
-      for (const { set, ddl, tables, triggers } of sets) {
+      for (const { set, ddl, tables, triggers, compatibleFrom } of sets) {
         it(`migrates the ${set.schema} schema from empty, cleanly, and a second run changes nothing`, () =>
           withDb((db) => {
             const n = set.migrations.length;
-            const migrated = { schema: set.schema, version: String(n), compatible_from: '1', app_version: '2.0.0', created_at: T0 };
+            const migrated = { schema: set.schema, version: String(n), compatible_from: compatibleFrom, app_version: '2.0.0', created_at: T0 };
             expect(readSchemaState(db).empty).toBe(true);
             const beforeUpgrade = vi.fn();
             expect(migrate(db, set, { appVersion: '2.0.0', now: () => T0, beforeUpgrade })).toEqual({ from: 0, to: n });
@@ -883,8 +886,8 @@ export function defineDbContract(kind: Db['kind'], withDb: WithDb, options: DbCo
               { id, ...t },
             );
           }
-          expect(migrate(db, SPACE_MIGRATIONS, { appVersion: '2.0.1' })).toEqual({ from: 3, to: SPACE_MIGRATIONS.migrations.length });
-          expect(meta(db)).toMatchObject({ version: String(SPACE_MIGRATIONS.migrations.length), compatible_from: '1' });
+          expect(migrate(db, { schema: 'space', migrations: SPACE_MIGRATIONS.migrations.slice(0, 4) }, { appVersion: '2.0.1' })).toEqual({ from: 3, to: 4 });
+          expect(meta(db)).toMatchObject({ version: '4', compatible_from: '1' });
           db.run('INSERT INTO task_links (blocker_id, blocked_id, created_at) VALUES (1, 2, :t), (2, 3, :t)', t);
           expect(() => db.run('INSERT INTO task_links (blocker_id, blocked_id, created_at) VALUES (3, 3, :t)', t)).toThrow(/CHECK/);
           expect(() => db.run('INSERT INTO task_links (blocker_id, blocked_id, created_at) VALUES (1, 9, :t)', t)).toThrow(/FOREIGN KEY/);
@@ -909,8 +912,8 @@ export function defineDbContract(kind: Db['kind'], withDb: WithDb, options: DbCo
               { id, rank: `a${id}`, ...t },
             );
           }
-          expect(migrate(db, SPACE_MIGRATIONS, { appVersion: '2.0.1' })).toEqual({ from: 5, to: SPACE_MIGRATIONS.migrations.length });
-          expect(meta(db)).toMatchObject({ version: String(SPACE_MIGRATIONS.migrations.length), compatible_from: '1' });
+          expect(migrate(db, { schema: 'space', migrations: SPACE_MIGRATIONS.migrations.slice(0, 6) }, { appVersion: '2.0.1' })).toEqual({ from: 5, to: 6 });
+          expect(meta(db)).toMatchObject({ version: '6', compatible_from: '1' });
           // Existing tasks keep their rank and have no priority_rank.
           expect(db.all('SELECT id, rank, priority_rank, priority_set_id FROM tasks ORDER BY id')).toEqual([
             { id: 1, rank: 'a1', priority_rank: null, priority_set_id: null },
@@ -950,7 +953,7 @@ export function defineDbContract(kind: Db['kind'], withDb: WithDb, options: DbCo
               { id, rank: `a${id}`, ...t },
             );
           }
-          expect(migrate(db, SPACE_MIGRATIONS, { appVersion: '2.0.1' })).toEqual({ from: 6, to: 7 });
+          expect(migrate(db, { schema: 'space', migrations: SPACE_MIGRATIONS.migrations.slice(0, 7) }, { appVersion: '2.0.1' })).toEqual({ from: 6, to: 7 });
           expect(meta(db)).toMatchObject({ version: '7', compatible_from: '1' });
           expect(db.all('SELECT * FROM field_defs')).toEqual([]);
           expect(db.all('SELECT * FROM field_values')).toEqual([]);

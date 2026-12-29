@@ -103,13 +103,21 @@ function* prioritizationPiece(db: Db): Generator<string> {
   const items = db.all<{ set_id: number; task_id: number; ref_snapshot: string; title_snapshot: string; added_at: string }>(
     'SELECT set_id, task_id, ref_snapshot, title_snapshot, added_at FROM prioritization_items ORDER BY set_id, task_id',
   );
-  const comparisons = db.all<{ id: number; set_id: number; task_lo: number; task_hi: number; winner: number | null; answered_at: string }>(
-    'SELECT id, set_id, task_lo, task_hi, winner, answered_at FROM prioritization_comparisons ORDER BY id',
+  const comparisons = db.all<{ id: number; set_id: number; task_lo: number; task_hi: number; winner: number | null; voter_key: string; answered_at: string }>(
+    'SELECT id, set_id, task_lo, task_hi, winner, voter_key, answered_at FROM prioritization_comparisons ORDER BY id',
   );
+  // Voters are numbered per set in the order they first answered; no account id or name leaves the space.
+  const voterNo = new Map<number, Map<string, number>>();
+  const voterOf = (setId: number, key: string): number => {
+    const keys = voterNo.get(setId) ?? new Map<string, number>();
+    voterNo.set(setId, keys);
+    if (!keys.has(key)) keys.set(key, keys.size);
+    return keys.get(key)!;
+  };
   yield `,"prioritization":${JSON.stringify({
     sets: sets.map((s) => ({ id: s.id, name: s.name, scopeType: s.scope_type, scopeId: s.scope_id, createdAt: s.created_at, confirmedAt: s.confirmed_at })),
     items: items.map((i) => ({ setId: i.set_id, taskId: i.task_id, ref: i.ref_snapshot, title: i.title_snapshot, addedAt: i.added_at })),
-    comparisons: comparisons.map((c) => ({ id: c.id, setId: c.set_id, taskLo: c.task_lo, taskHi: c.task_hi, winner: c.winner, answeredAt: c.answered_at })),
+    comparisons: comparisons.map((c) => ({ id: c.id, setId: c.set_id, taskLo: c.task_lo, taskHi: c.task_hi, winner: c.winner, voter: voterOf(c.set_id, c.voter_key), answeredAt: c.answered_at })),
   })}`;
 }
 
@@ -192,6 +200,7 @@ export function* archivePieces(db: Db, info: ArchiveInfo): Generator<string> {
     taskCounter: p.task_counter,
     createdAt: p.created_at,
     updatedAt: p.updated_at,
+    ...(p.prioritize_named_votes === 1 ? { prioritizeNamedVotes: true } : {}),
   }));
   yield* list<MilestoneRow>('milestones', pages<MilestoneRow>(db, 'milestones'), (m) => ({
     id: m.id,

@@ -65,6 +65,8 @@ export const archiveRowSchemas = {
     priorityRank: z.number().int().min(1).max(10_000).optional(),
     prioritySetId: exportIdSchema.optional(),
   }),
+  /** Whether the project's prioritization results name who voted (HL-10); absent in older archives, and when false. */
+  projects: rows.projects.extend({ prioritizeNamedVotes: z.boolean().optional() }),
   comments: rows.comments.extend(provenance),
   worklogs: rows.worklogs.extend(provenance),
   activity: rows.activity.extend(provenance),
@@ -73,7 +75,9 @@ export const archiveRowSchemas = {
 /**
  * Pairwise prioritization (HL-5), an optional key of the archive, so the format version stays 2: the sets, the
  * tasks each holds (with the ref and title it had then; a task may no longer exist) and the answers given. The
- * people who made the sets and answers are not carried: an import leaves them empty.
+ * people who made the sets and answers are not carried: an import leaves them empty. A comparison's `voter` (HL-10) is
+ * a number that tells voters of one set apart, with no identity; absent in files written before voting, where it
+ * reads as 0. Each project's `prioritizeNamedVotes` setting rides on the project row.
  */
 export const archivePrioritizationSchema = z.object({
   sets: z
@@ -107,6 +111,7 @@ export const archivePrioritizationSchema = z.object({
         taskLo: exportIdSchema,
         taskHi: exportIdSchema,
         winner: exportIdSchema.nullable(),
+        voter: z.number().int().min(0).max(10_000).optional(),
         answeredAt: exportTimestampSchema,
       }),
     )

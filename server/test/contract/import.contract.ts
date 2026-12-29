@@ -15,7 +15,7 @@ import { reviewArchive } from '../support/archiveFixture';
 import type { WithSpaceDb } from './fixtures';
 
 /** The digest of the rows the import below writes (see the header). */
-export const IMPORT_DUMP_SHA256 = 'b175f78926c78af69dd15972f4b9dea3942a41692e9063819d347949235f4ae0';
+export const IMPORT_DUMP_SHA256 = '68200fffbf2447d628221a6954fed7d4ddb3ae8f20d4721b5f745617995192fa';
 
 const NOW = '2026-10-18T12:00:00.000Z';
 

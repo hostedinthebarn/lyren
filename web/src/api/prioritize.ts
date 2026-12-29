@@ -2,8 +2,14 @@
 // user answers "which first?", and an admin confirms the result onto tasks.priority_rank (never `rank`).
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { PrioritizeChoiceInput, PrioritizeConfirmInput, PrioritizeSetCreateInput } from '@shared/schemas';
-import type { PrioritizeChoiceDTO, PrioritizeNextDTO, PrioritizeResultDTO, PrioritizeSetDTO } from '@shared/types';
+import type { PrioritizeChoiceInput, PrioritizeConfirmInput, PrioritizeProjectSettingsInput, PrioritizeSetCreateInput } from '@shared/schemas';
+import type {
+  PrioritizeChoiceDTO,
+  PrioritizeNextDTO,
+  PrioritizeProjectSettingsDTO,
+  PrioritizeResultDTO,
+  PrioritizeSetDTO,
+} from '@shared/types';
 import { useSpaceId } from '../app/space';
 import { spaceApi } from './client';
 import { invalidateTasks, qk } from './keys';
@@ -95,5 +101,25 @@ export function useConfirmPrioritizeResult(setId: number) {
     onSuccess: async () => {
       await Promise.all([invalidateTasks(qc, sid), qc.invalidateQueries({ queryKey: qk.prioritizeAll(sid) })]);
     },
+  });
+}
+
+/** Whether a project's prioritization results name who voted (HL-10); anonymous unless an admin turned it on. */
+export function usePrioritizeProjectSettings(projectId: number) {
+  const sid = useSpaceId();
+  return useQuery({
+    queryKey: [...qk.prioritizeAll(sid), 'project-settings', projectId],
+    queryFn: () => spaceApi(sid).get<PrioritizeProjectSettingsDTO>(`/prioritize/projects/${projectId}/settings`),
+  });
+}
+
+/** Admins only (the server's gate). It applies to every set of the project, so the sets refetch. */
+export function useSetPrioritizeProjectSettings(projectId: number) {
+  const sid = useSpaceId();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: PrioritizeProjectSettingsInput) =>
+      spaceApi(sid).put<PrioritizeProjectSettingsDTO>(`/prioritize/projects/${projectId}/settings`, input),
+    onSuccess: () => qc.invalidateQueries({ queryKey: qk.prioritizeAll(sid) }),
   });
 }

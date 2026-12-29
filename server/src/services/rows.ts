@@ -37,6 +37,8 @@ export interface ProjectRow {
   position: number;
   /** Last task number issued in this project. */
   task_counter: number;
+  /** 1 = pairwise-prioritization results name who voted (migration 8); 0 = anonymous, the default. */
+  prioritize_named_votes: 0 | 1;
   created_at: string;
   updated_at: string;
 }

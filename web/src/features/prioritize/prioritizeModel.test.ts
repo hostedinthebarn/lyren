@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PRIORITIZE_MAX_ITEMS, PRIORITIZE_UI_MAX_ITEMS } from '@shared/schemas';
 import { rankBadgeText } from '../../components/domain/priorityRank';
-import { hasSelectionDraft, latestChoice, selectionMessage, selectionState } from './prioritizeModel';
+import { hasSelectionDraft, latestChoice, selectionMessage, selectionState, votersNote } from './prioritizeModel';
 
 describe('selectionState', () => {
   it('needs 2 tasks and at most the shared cap', () => {
@@ -44,5 +44,14 @@ describe('hasSelectionDraft', () => {
     expect(hasSelectionDraft('   ', 0)).toBe(false);
     expect(hasSelectionDraft('Q1', 0)).toBe(true);
     expect(hasSelectionDraft('', 2)).toBe(true);
+  });
+});
+
+describe('votersNote', () => {
+  it('counts voters, says anonymous by default, and warns when two voters could be told apart', () => {
+    expect(votersNote(1, false)).toBe('1 person has voted. Votes are anonymous.');
+    expect(votersNote(2, false)).toContain('each can tell how the other answered');
+    expect(votersNote(5, false)).toBe('5 people have voted. Votes are anonymous.');
+    expect(votersNote(2, true)).toBe('2 people have voted. This project shows who voted.');
   });
 });

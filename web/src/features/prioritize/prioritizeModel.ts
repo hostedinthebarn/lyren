@@ -35,3 +35,14 @@ export function latestChoice(choices: readonly PrioritizeChoiceDTO[]): Prioritiz
 export function hasSelectionDraft(name: string, untickedCount: number): boolean {
   return name.trim() !== '' || untickedCount > 0;
 }
+
+/**
+ * The line under the result about who voted (HL-10). Anonymous is the default: counts only. With two voters in an
+ * anonymous set each can work out the other's answers from the result, so it says so.
+ */
+export function votersNote(voters: number, namedVotes: boolean): string {
+  const count = voters === 1 ? '1 person has voted' : `${voters} people have voted`;
+  if (namedVotes) return `${count}. This project shows who voted.`;
+  const leak = voters === 2 ? ' With only two voters, each can tell how the other answered.' : '';
+  return `${count}. Votes are anonymous.${leak}`;
+}
