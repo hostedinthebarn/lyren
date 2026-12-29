@@ -31,8 +31,7 @@ export const ROW_WEIGHTS = {
   work_logs: 3,
   activity: 3,
   boards: 2,
-  // Custom fields (migration 7): the import writes none yet (the archive carries none until GEN-483), and a replace is
-  // refused while any value exists (assertNoCustomValues, commit.ts), so none is deleted by trigger either.
+  // Custom fields (migration 7, GEN-483): an archive that carries them writes its definitions and values.
   field_defs: 2,
   field_values: 3,
   settings: 2,
@@ -88,7 +87,7 @@ export function estimateRowWrites(inserted: TableRows, deleted: TableRows): numb
  * people who are not members (former members, deleted accounts, placeholders). One read of each table.
  */
 export function rowsToDelete(db: Db): TableRows {
-  const counted = db.get<Omit<TableRows, '_meta' | 'field_defs'>>(
+  const counted = db.get<Omit<TableRows, '_meta'>>(
     `SELECT (SELECT COUNT(*) FROM statuses) AS statuses, (SELECT COUNT(*) FROM tags) AS tags,
             (SELECT COUNT(*) FROM projects) AS projects, (SELECT COUNT(*) FROM milestones) AS milestones,
             (SELECT COUNT(*) FROM epics) AS epics, (SELECT COUNT(*) FROM tasks) AS tasks,
@@ -99,10 +98,10 @@ export function rowsToDelete(db: Db): TableRows {
             (SELECT COUNT(*) FROM comments) AS comments,
             (SELECT COUNT(*) FROM work_logs) AS work_logs, (SELECT COUNT(*) FROM activity) AS activity,
             (SELECT COUNT(*) FROM boards) AS boards,
-            (SELECT COUNT(*) FROM field_values) AS field_values,
+            (SELECT COUNT(*) FROM field_defs) AS field_defs, (SELECT COUNT(*) FROM field_values) AS field_values,
             (SELECT COUNT(*) FROM settings WHERE substr(key, 1, 1) <> '_') AS settings,
             (SELECT COUNT(*) FROM users WHERE is_member = 0 OR kind = 'placeholder') AS users`,
   )!;
-  // The definitions stay through a replace; every value goes with its entity (a trigger of migration 7).
-  return { ...counted, field_defs: 0, _meta: 0 };
+  // A replace deletes the definitions and values too; values also go with their entity (a trigger of migration 7).
+  return { ...counted, _meta: 0 };
 }

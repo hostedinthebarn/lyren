@@ -2,7 +2,7 @@
 // ('2026-10-13T20:15:00.000Z'); all calendar dates are 'YYYY-MM-DD'.
 // Field names are camelCase; database columns are snake_case.
 
-import type { ArchivePrioritization } from './archive';
+import type { ArchiveFieldDef, ArchiveFieldValue, ArchivePrioritization } from './archive';
 import type { BoardConfig } from './board';
 import type {
   AuthMethod,
@@ -741,6 +741,9 @@ export interface SpaceArchiveDTO {
   >;
   /** Pairwise prioritization (HL-5): absent in archives written before it, and when the space has none. */
   prioritization?: ArchivePrioritization;
+  /** Custom fields (GEN-483): absent when the space has none; a value keeps its time, not who set it. */
+  fieldDefs?: ArchiveFieldDef[];
+  fieldValues?: ArchiveFieldValue[];
   comments: Array<ExportDTO['comments'][number] & ArchiveProvenance>;
   worklogs: Array<ExportDTO['worklogs'][number] & ArchiveProvenance>;
   activity: Array<ExportDTO['activity'][number] & ArchiveProvenance>;
