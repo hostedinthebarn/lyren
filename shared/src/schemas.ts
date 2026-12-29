@@ -289,12 +289,38 @@ export type TaskPosition = z.infer<typeof taskPositionSchema>;
 
 const tagIdsSchema = z.array(idSchema).max(100);
 
+/** Custom field keys: lower-case, starting with a letter (GEN-274). */
+export const fieldKeySchema = z
+  .string()
+  .min(1)
+  .max(40)
+  .regex(/^[a-z][a-z0-9_]*$/, 'Lower-case letters, digits and underscores, starting with a letter');
+
+/** `custom` on a task write: field key -> number, null clears it. Only number fields exist so far. */
+export const customValuesInput = z.record(fieldKeySchema, z.number().finite().min(-1e12).max(1e12).nullable());
+
+export const fieldDefCreateInput = z.object({
+  key: fieldKeySchema,
+  name: z.string().trim().min(1, 'Required').max(80),
+  /** Only `number` is accepted for now; the table already takes more. */
+  type: z.literal('number'),
+  scope: z.enum(['all', 'task', 'epic', 'milestone', 'project']).optional(),
+});
+export type FieldDefCreateInput = z.input<typeof fieldDefCreateInput>;
+
+export const fieldDefUpdateInput = z.object({
+  name: z.string().trim().min(1, 'Required').max(80).optional(),
+  archived: z.boolean().optional(),
+});
+export type FieldDefUpdateInput = z.input<typeof fieldDefUpdateInput>;
+
 export const taskCreateInput = z.object({
   projectId: idSchema,
   epicId: idSchema.nullable().optional(),
   statusId: idSchema.optional(),
   /** A member who can edit tasks (not a viewer); docs/design/task-assignees.md. */
   assigneeId: idSchema.nullable().optional(),
+  custom: customValuesInput.optional(),
   title: z.string().trim().min(1, 'Required').max(LIMITS.titleMax),
   description: descriptionSchema.optional(),
   priority: prioritySchema.optional(),
@@ -311,6 +337,7 @@ export const taskUpdateInput = z.object({
   epicId: idSchema.nullable().optional(),
   statusId: idSchema.optional(),
   assigneeId: idSchema.nullable().optional(),
+  custom: customValuesInput.optional(),
   title: z.string().trim().min(1, 'Required').max(LIMITS.titleMax).optional(),
   description: descriptionSchema.optional(),
   priority: prioritySchema.optional(),
@@ -331,6 +358,7 @@ export const taskBulkPatchSchema = z.object({
   priority: prioritySchema.optional(),
   epicId: idSchema.nullable().optional(),
   assigneeId: idSchema.nullable().optional(),
+  custom: customValuesInput.optional(),
   dueDate: isoDateSchema.nullable().optional(),
   addTagIds: tagIdsSchema.optional(),
   removeTagIds: tagIdsSchema.optional(),

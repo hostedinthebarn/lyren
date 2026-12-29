@@ -14,6 +14,7 @@ import type { ImportAnalysisDTO, ImportResultDTO, SpaceArchiveDTO, TaskDTO } fro
 import { loadConfig } from '../src/config';
 import type { Db } from '../src/core/db';
 import { openNodeStack } from '../src/runtime/node/stack';
+import { createFieldDef } from '../src/services/fields';
 import { createTaskRow } from '../src/services/taskMutations';
 import { waitText } from '../src/routes/data';
 import { validateArchive } from '../src/space/archive/validate';
@@ -228,6 +229,33 @@ describe('export → import into a new space (an instance admin)', () => {
     // A replace needs the re-auth window; a new import does not (a new space has nothing to lose).
     ctx.directoryDb.run("UPDATE sessions SET reauth_at = '2000-01-01T00:00:00.000Z'");
     expect((await owner.client.post(`${spacePrefix(other)}/import/analyze?mode=replace`, importForm(a))).body.error.code).toBe('reauth_required');
+  });
+});
+
+describe('custom field values (GEN-482: the archive carries none yet, so a replace refuses rather than lose them)', () => {
+  it('refuses a replace while a value exists, keeps the value, and allows it once the value is cleared', async () => {
+    const ctx = createTestContext();
+    const { owner } = await richSource(ctx);
+    const archive = (await downloadArchive(owner.client)).archive!;
+    const target = (await owner.client.post<{ id: string }>('/api/spaces', { name: 'Target', createSampleData: true })).body.id;
+    const targetDb = ctx.stack.spaces.database(target)!;
+    createFieldDef(targetDb, 'admin', { key: 'estimate', name: 'Estimate', type: 'number' });
+    const task = targetDb.get<{ id: number }>('SELECT id FROM tasks ORDER BY id LIMIT 1')!;
+    const prefix = spacePrefix(target);
+    expect((await owner.client.patch(`/api/s/${target}/tasks/${task.id}`, { custom: { estimate: 5 } })).status).toBe(200);
+    const tasksBefore = targetDb.get<{ n: number }>('SELECT count(*) AS n FROM tasks')!.n;
+
+    for (const step of ['analyze', 'commit']) {
+      const res = await owner.client.post(`${prefix}/import/${step}?mode=replace`, importForm(archive, { mapping: { mapping: [] } }));
+      expect(res.status, step).toBe(409);
+      expect(res.body.error.message, step).toMatch(/1 custom field value.*replacing the space would delete/);
+    }
+    expect(targetDb.all('SELECT entity_id, value_num FROM field_values')).toEqual([{ entity_id: task.id, value_num: 5 }]);
+    expect(targetDb.get<{ n: number }>('SELECT count(*) AS n FROM tasks')!.n).toBe(tasksBefore);
+
+    // Cleared, the replace goes through as before.
+    expect((await owner.client.patch(`/api/s/${target}/tasks/${task.id}`, { custom: { estimate: null } })).status).toBe(200);
+    expect((await importArchive(owner.client, { path: prefix, mode: 'replace', file: archive })).commit.status).toBe(200);
   });
 });
 

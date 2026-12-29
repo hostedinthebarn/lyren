@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Db } from '../../src/core/db';
 import { migrate, readSchemaState, withDeferredForeignKeys, type Migration, type MigrationSet } from '../../src/core/migrate';
 import { DIRECTORY_MIGRATIONS, DIRECTORY_V1, DIRECTORY_V2_TOKENS } from '../../src/directory/schema';
-import { SPACE_MIGRATIONS, SPACE_V1, SPACE_V4, SPACE_V5, SPACE_V6 } from '../../src/space/schema';
+import { SPACE_MIGRATIONS, SPACE_V1, SPACE_V4, SPACE_V5, SPACE_V6, SPACE_V7 } from '../../src/space/schema';
 
 export type WithDb = <T>(body: (db: Db) => T) => Promise<T>;
 
@@ -664,16 +664,17 @@ export function defineDbContract(kind: Db['kind'], withDb: WithDb, options: DbCo
         },
         {
           set: SPACE_MIGRATIONS,
-          // Migration 4 adds task_links (task dependencies), migration 5 tasks.assignee_id and its index, migration 6 the prioritization tables and tasks.priority_rank.
-          ddl: SPACE_V1 + SPACE_V4 + SPACE_V5 + SPACE_V6,
+          // Migration 4 adds task_links (task dependencies), migration 5 tasks.assignee_id and its index, migration 6 the prioritization tables and tasks.priority_rank, migration 7 the custom field tables.
+          ddl: SPACE_V1 + SPACE_V4 + SPACE_V5 + SPACE_V6 + SPACE_V7,
           tables: [
-            '_meta', 'activity', 'boards', 'comments', 'epics', 'milestones', 'prioritization_comparisons', 'prioritization_items', 'prioritization_sets', 'projects', 'settings', 'statuses', 'tags',
+            '_meta', 'activity', 'boards', 'comments', 'epics', 'field_defs', 'field_values', 'milestones', 'prioritization_comparisons', 'prioritization_items', 'prioritization_sets', 'projects', 'settings', 'statuses', 'tags',
             'task_links', 'task_tags', 'tasks', 'users', 'work_logs',
           ],
           // Migration 2: tasks.tag_ids and the triggers that keep it (Appendix D 42); migration 3: the comment
           // counts and logged minutes (Appendix D 46).
           triggers: [
-            'comments_deleted', 'comments_inserted', 'comments_moved', 'task_tags_deleted', 'task_tags_inserted', 'task_tags_updated',
+            'comments_deleted', 'comments_inserted', 'comments_moved', 'field_values_epic_deleted', 'field_values_milestone_deleted',
+            'field_values_project_deleted', 'field_values_task_deleted', 'task_tags_deleted', 'task_tags_inserted', 'task_tags_updated',
             'work_logs_deleted', 'work_logs_inserted', 'work_logs_updated',
           ],
         },
@@ -908,8 +909,8 @@ export function defineDbContract(kind: Db['kind'], withDb: WithDb, options: DbCo
               { id, rank: `a${id}`, ...t },
             );
           }
-          expect(migrate(db, SPACE_MIGRATIONS, { appVersion: '2.0.1' })).toEqual({ from: 5, to: 6 });
-          expect(meta(db)).toMatchObject({ version: '6', compatible_from: '1' });
+          expect(migrate(db, SPACE_MIGRATIONS, { appVersion: '2.0.1' })).toEqual({ from: 5, to: SPACE_MIGRATIONS.migrations.length });
+          expect(meta(db)).toMatchObject({ version: String(SPACE_MIGRATIONS.migrations.length), compatible_from: '1' });
           // Existing tasks keep their rank and have no priority_rank.
           expect(db.all('SELECT id, rank, priority_rank, priority_set_id FROM tasks ORDER BY id')).toEqual([
             { id: 1, rank: 'a1', priority_rank: null, priority_set_id: null },
@@ -929,6 +930,69 @@ export function defineDbContract(kind: Db['kind'], withDb: WithDb, options: DbCo
           expect(db.all('SELECT COUNT(*) AS n FROM prioritization_items')).toEqual([{ n: 0 }]);
           expect(db.all('SELECT COUNT(*) AS n FROM prioritization_comparisons')).toEqual([{ n: 0 }]);
           expect(db.all('PRAGMA foreign_key_check')).toEqual([]);
+        }));
+
+      it('space migration 7: a database of migration 6 upgrades in place, nothing is seeded, and an entity\'s values go with it', () =>
+        withDb((db) => {
+          migrate(db, { schema: 'space', migrations: SPACE_MIGRATIONS.migrations.slice(0, 6) }, { appVersion: '2.0.0' });
+          const t = { t: T0 };
+          db.run(
+            "INSERT INTO projects (id, key, name, name_fold, description, description_fold, color, created_at, updated_at) VALUES (1, 'WEB', 'Web', 'web', '', '', '#6366f1', :t, :t), (2, 'API', 'Api', 'api', '', '', '#6366f1', :t, :t)",
+            t,
+          );
+          db.run("INSERT INTO milestones (id, project_id, name, name_fold, description_fold, created_at, updated_at) VALUES (1, 1, 'M', 'm', '', :t, :t)", t);
+          db.run("INSERT INTO epics (id, project_id, name, name_fold, description_fold, color, created_at, updated_at) VALUES (1, 1, 'E', 'e', '', '#6366f1', :t, :t)", t);
+          db.run("INSERT INTO statuses (id, name, name_fold, category, color, created_at, updated_at) VALUES (1, 'Todo', 'todo', 'unstarted', '#64748b', :t, :t)", t);
+          for (const id of [1, 2]) {
+            db.run(
+              `INSERT INTO tasks (id, project_id, number, epic_id, status_id, title, title_fold, description_fold, rank, created_at, updated_at)
+               VALUES (:id, 1, :id, 1, 1, 'Task', 'task', '', :rank, :t, :t)`,
+              { id, rank: `a${id}`, ...t },
+            );
+          }
+          expect(migrate(db, SPACE_MIGRATIONS, { appVersion: '2.0.1' })).toEqual({ from: 6, to: 7 });
+          expect(meta(db)).toMatchObject({ version: '7', compatible_from: '1' });
+          expect(db.all('SELECT * FROM field_defs')).toEqual([]);
+          expect(db.all('SELECT * FROM field_values')).toEqual([]);
+          expect(db.all('SELECT COUNT(*) AS n FROM tasks')).toEqual([{ n: 2 }]);
+
+          // All four types and all four kinds are accepted; anything else is refused.
+          const def = (id: number, key: string, type: string, scope = 'all') =>
+            db.run('INSERT INTO field_defs (id, key, name, type, scope, created_at, updated_at) VALUES (:id, :key, :key, :type, :scope, :t, :t)', { id, key, type, scope, ...t });
+          def(1, 'estimate', 'number');
+          def(2, 'note', 'text', 'task');
+          def(3, 'due', 'date', 'epic');
+          def(4, 'size', 'select', 'project');
+          expect(() => def(5, 'x', 'boolean')).toThrow(/CHECK/);
+          expect(() => def(5, 'x', 'number', 'board')).toThrow(/CHECK/);
+          expect(() => def(5, 'estimate', 'number')).toThrow(/UNIQUE/);
+          const value = (fieldId: number, entity: string, id: number) =>
+            db.run("INSERT INTO field_values (field_id, entity_type, entity_id, value_num, updated_at) VALUES (:fieldId, :entity, :id, 3, :t)", { fieldId, entity, id, ...t });
+          for (const [entity, id] of [['task', 1], ['task', 2], ['epic', 1], ['milestone', 1], ['project', 2]] as const) value(1, entity, id);
+          expect(() => value(1, 'board', 1)).toThrow(/CHECK/);
+          expect(() => value(1, 'task', 1)).toThrow(/UNIQUE|PRIMARY/);
+          expect(() => value(9, 'task', 1)).toThrow(/FOREIGN KEY/);
+
+          // Each kind's values go with the entity: the task's with it, the project's with its tasks too.
+          db.run('DELETE FROM tasks WHERE id = 2');
+          expect(db.all("SELECT entity_type, entity_id FROM field_values ORDER BY entity_type, entity_id")).toEqual([
+            { entity_type: 'epic', entity_id: 1 },
+            { entity_type: 'milestone', entity_id: 1 },
+            { entity_type: 'project', entity_id: 2 },
+            { entity_type: 'task', entity_id: 1 },
+          ]);
+          db.run('DELETE FROM projects WHERE id = 1'); // cascades the milestone, epic and task
+          expect(db.all('SELECT entity_type, entity_id FROM field_values')).toEqual([{ entity_type: 'project', entity_id: 2 }]);
+          db.run('DELETE FROM projects WHERE id = 2');
+          expect(db.all('SELECT * FROM field_values')).toEqual([]);
+          // Deleting a definition deletes its values.
+          db.run("INSERT INTO projects (id, key, name, name_fold, description, description_fold, color, created_at, updated_at) VALUES (3, 'OPS', 'Ops', 'ops', '', '', '#6366f1', :t, :t)", t);
+          value(1, 'project', 3);
+          db.run('DELETE FROM field_defs WHERE id = 1');
+          expect(db.all('SELECT * FROM field_values')).toEqual([]);
+          expect(db.all('PRAGMA foreign_key_check')).toEqual([]);
+          // A build that knows only migrations 1 to 6 may still open it (additive).
+          expect(migrate(db, { schema: 'space', migrations: SPACE_MIGRATIONS.migrations.slice(0, 6) }, { appVersion: '2.0.0' })).toEqual({ from: 7, to: 7 });
         }));
 
       it('space: the users mirror refuses rows its CHECKs forbid', () =>

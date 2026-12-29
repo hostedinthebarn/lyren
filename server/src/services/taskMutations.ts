@@ -12,6 +12,7 @@ import type { Db } from '../db';
 import { badRequest } from '../http/errors';
 import { recordActivity, taskChanges } from './activity';
 import { noteBlockerDeleted } from './schedule';
+import { planCustomWrite, writeCustomValues } from './fields';
 import { defaultStatusId, nextTaskNumber, requireTagIds, requireTask } from './entities';
 import { toTagRef } from './mappers';
 import { rankForNewTask, rankForPosition } from './rank';
@@ -157,6 +158,8 @@ export function createTaskRow(db: Db, actor: MutationActor, input: TaskCreateDat
       id,
       tags.map((t) => t.id),
     );
+    // The values of a new task are part of its creation: `task.created` is its one entry.
+    writeCustomValues(db, 'task', id, planCustomWrite(db, 'task', id, input.custom), actor.userId);
     recordActivity(db, {
       userId: actor.userId,
       projectId: project.id,
@@ -297,7 +300,9 @@ export function applyTaskUpdate(
       completed_at: completedAt,
       archived_at: archivedAt,
     };
-    const changes = taskChanges(db, before, after, { before: tagsBefore, after: tagsAfter });
+    // Custom values: checked now, written with the rest, and logged in this same entry (one per task, bulk included).
+    const customPlan = planCustomWrite(db, 'task', id, input.custom, path);
+    const changes = [...taskChanges(db, before, after, { before: tagsBefore, after: tagsAfter }), ...customPlan.changes];
     const changed = moved || changes.length > 0;
 
     if (!changed) {
@@ -319,6 +324,7 @@ export function applyTaskUpdate(
         WHERE id = :id`,
       { ...after, ...taskFolds(after) },
     );
+    writeCustomValues(db, 'task', id, customPlan, actor.userId);
     if (changes.some((c) => c.field === 'tags')) {
       replaceTaskTags(
         db,
@@ -468,6 +474,13 @@ export function duplicateTask(db: Db, actor: MutationActor, id: number): TaskDTO
       copyId,
       id: original.id,
     });
+    // The copy keeps the original's custom values.
+    db.run(
+      `INSERT INTO field_values (field_id, entity_type, entity_id, value_num, value_text, updated_at, updated_by)
+       SELECT field_id, entity_type, :copyId, value_num, value_text, :now, :userId
+         FROM field_values WHERE entity_type = 'task' AND entity_id = :id`,
+      { copyId, id: original.id, now, userId: actor.userId },
+    );
     recordActivity(db, {
       userId: actor.userId,
       projectId: original.project_id,

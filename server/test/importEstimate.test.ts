@@ -39,13 +39,17 @@ describe('estimateRowWrites', () => {
     db.close();
   });
 
-  it('the triggers are the derived task columns', () => {
+  it('the triggers are the derived task columns and the custom field values that go with their entity', () => {
     const db = spaceSchema();
     const triggers = db.raw.prepare("SELECT name, tbl_name FROM sqlite_master WHERE type = 'trigger' ORDER BY name").all();
     expect(triggers.map((t) => ({ ...(t as object) }))).toEqual([
       { name: 'comments_deleted', tbl_name: 'comments' },
       { name: 'comments_inserted', tbl_name: 'comments' },
       { name: 'comments_moved', tbl_name: 'comments' },
+      { name: 'field_values_epic_deleted', tbl_name: 'epics' },
+      { name: 'field_values_milestone_deleted', tbl_name: 'milestones' },
+      { name: 'field_values_project_deleted', tbl_name: 'projects' },
+      { name: 'field_values_task_deleted', tbl_name: 'tasks' },
       { name: 'task_tags_deleted', tbl_name: 'task_tags' },
       { name: 'task_tags_inserted', tbl_name: 'task_tags' },
       { name: 'task_tags_updated', tbl_name: 'task_tags' },

@@ -277,6 +277,20 @@ export interface TagDTO extends TagRef {
   createdAt: string;
 }
 
+/** Custom field values of one entity: field key -> number (GEN-274). Only fields with a value are present. */
+export type CustomValues = Record<string, number>;
+export type FieldScope = 'all' | 'task' | 'epic' | 'milestone' | 'project';
+
+export interface FieldDefDTO {
+  id: number;
+  key: string;
+  name: string;
+  type: 'number' | 'text' | 'date' | 'select';
+  scope: FieldScope;
+  position: number;
+  archivedAt: string | null;
+}
+
 export interface TaskDTO {
   id: number;
   projectId: number;
@@ -308,6 +322,8 @@ export interface TaskDTO {
   createdBy: number | null;
   /** The member who owns the task (docs/design/task-assignees.md); null when unassigned. */
   assigneeId: number | null;
+  /** Custom field values (GEN-274); omitted while the task has none. */
+  custom?: CustomValues;
   createdAt: string;
   updatedAt: string;
   /** Sorted by tag name (case-insensitive). */
