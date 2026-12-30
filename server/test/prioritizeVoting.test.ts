@@ -39,9 +39,9 @@ describe('migration 8', () => {
       );
       const result = migrate(db, SPACE_MIGRATIONS, { appVersion: 'test' });
       expect(result.to).toBe(SPACE_MIGRATIONS.migrations.length);
-      expect(db.all('SELECT task_lo, task_hi, winner, voter_key, answered_by FROM prioritization_comparisons ORDER BY id')).toEqual([
-        { task_lo: 1, task_hi: 2, winner: 1, voter_key: '1', answered_by: 1 },
-        { task_lo: 1, task_hi: 3, winner: null, voter_key: 'legacy', answered_by: null },
+      expect(db.all('SELECT task_lo, task_hi, winner, voter_key, answered_by, named FROM prioritization_comparisons ORDER BY id')).toEqual([
+        { task_lo: 1, task_hi: 2, winner: 1, voter_key: '1', answered_by: 1, named: 0 },
+        { task_lo: 1, task_hi: 3, winner: null, voter_key: 'legacy', answered_by: null, named: 0 },
       ]);
       expect(db.get<{ v: number }>('SELECT prioritize_named_votes AS v FROM projects')!.v).toBe(0);
       // Not additive: an older build must refuse this database, not half work on it.
@@ -113,6 +113,18 @@ describe('two members on one set', () => {
     await owner.client.put(url, { namedVotes: false });
     const anon = (await owner.client.get<PrioritizeChoiceDTO[]>(`/api/prioritize/sets/${set.id}/choices`)).body;
     expect(new Set(anon.map((c) => c.answeredBy))).toEqual(new Set([owner.user.id]));
+  });
+
+  it('votes cast while anonymous stay anonymous after an admin turns names on', async () => {
+    const { owner, member, ids, set, projectId } = await setup();
+    await answerAll(member.client, set.id, ids);
+    await owner.client.put(`/api/prioritize/projects/${projectId}/settings`, { namedVotes: true });
+    const seen = [`/api/prioritize/sets/${set.id}/choices`, `/api/prioritize/sets/${set.id}`, `/api/prioritize/sets/${set.id}/result`];
+    for (const url of seen) expect(JSON.stringify((await owner.client.get(url)).body)).not.toContain(`"answeredBy":${member.user.id}`);
+    expect((await owner.client.get<PrioritizeChoiceDTO[]>(seen[0]!)).body).toEqual([]);
+    // The member still sees their own, and their votes still count.
+    expect((await member.client.get<PrioritizeChoiceDTO[]>(seen[0]!)).body.length).toBeGreaterThan(0);
+    expect((await owner.client.get<PrioritizeResultDTO>(seen[2]!)).body.set.voters).toBe(1);
   });
 
   it('viewers still cannot vote', async () => {

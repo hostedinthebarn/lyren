@@ -169,7 +169,7 @@ function SelectStep({
               checked={voting.data.namedVotes}
               disabled={setVoting.isPending}
               onCheckedChange={(on) => setVoting.mutate({ namedVotes: on }, { onError: (err) => toast.error(err) })}
-              label="Show who voted in this project's results (otherwise votes are anonymous)"
+              label="Show who voted in this project, for votes cast from now on (otherwise votes are anonymous)"
             />
           ) : (
             <p className="text-fg-muted">{voting.data.namedVotes ? 'This project shows who voted.' : 'Votes in this project are anonymous.'}</p>

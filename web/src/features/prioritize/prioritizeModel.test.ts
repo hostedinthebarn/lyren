@@ -52,6 +52,6 @@ describe('votersNote', () => {
     expect(votersNote(1, false)).toBe('1 person has voted. Votes are anonymous.');
     expect(votersNote(2, false)).toContain('each can tell how the other answered');
     expect(votersNote(5, false)).toBe('5 people have voted. Votes are anonymous.');
-    expect(votersNote(2, true)).toBe('2 people have voted. This project shows who voted.');
+    expect(votersNote(2, true)).toBe('2 people have voted. This project shows who voted. Votes cast while it was anonymous stay anonymous.');
   });
 });

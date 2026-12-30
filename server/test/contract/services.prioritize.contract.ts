@@ -284,7 +284,16 @@ export function definePrioritizeContract(adapter: string, withSpaceDb: WithSpace
         expect(JSON.stringify(listChoices(db, space, set.id))).not.toContain(`"answeredBy":${other.userId}`);
         setProjectSettings(db, projectId, { namedVotes: true });
         expect(getResult(db, space, set.id).set.namedVotes).toBe(true);
-        expect(listChoices(db, space, set.id)).toHaveLength(2);
+        // The vote cast while the set was anonymous stays hidden; answering again, now named, shows it.
+        expect(listChoices(db, space, set.id)).toHaveLength(1);
+        recordChoice(db, other, set.id, { a, b, winner: b });
+        expect(listChoices(db, space, set.id).map((c) => c.answeredBy).sort()).toEqual([space.userId, other.userId].sort());
+        // Off hides every name; a vote replaced meanwhile stays anonymous when it goes on again.
+        setProjectSettings(db, projectId, { namedVotes: false });
+        expect(listChoices(db, space, set.id)).toHaveLength(1);
+        recordChoice(db, other, set.id, { a, b, winner: a });
+        setProjectSettings(db, projectId, { namedVotes: true });
+        expect(listChoices(db, space, set.id)).toHaveLength(1);
         // A second project that has not opted in makes the set anonymous again.
         const p2 = insertProject(db, 'TWO');
         const t2 = insertTask(db, { projectId: p2, title: 'X' });

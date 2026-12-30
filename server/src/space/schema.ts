@@ -437,6 +437,8 @@ END;
  * The table is rebuilt (create, copy, drop, rename); nothing references it, so migration rule 6 holds. Every
  * existing answer becomes that voter's own, so a one-voter set ranks exactly as before. A project's results are
  * anonymous unless projects.prioritize_named_votes is 1 (Gary, 2026-12-28: a project setting, default anonymous).
+ * `named` keeps the promise made when a vote was cast (Gary, 2026-12-30): a vote given while the set was anonymous
+ * stays anonymous for good, whatever the setting says later. Every answer from before this migration is anonymous.
  *
  * NOT additive: an older build writes an answer with ON CONFLICT (set_id, task_lo, task_hi), which the new table
  * no longer has, so it would fail on every answer. compatibleFrom is therefore this migration's own number: a
@@ -452,6 +454,7 @@ CREATE TABLE prioritization_comparisons_v8 (
   voter_key   TEXT NOT NULL,                          -- who answered; survives the account (see above)
   answered_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
   answered_at TEXT NOT NULL,
+  named       INTEGER NOT NULL DEFAULT 0 CHECK (named IN (0, 1)), -- 1 = the set named its voters when this was cast
   UNIQUE (set_id, task_lo, task_hi, voter_key),
   CHECK (task_lo < task_hi),
   CHECK (winner IS NULL OR winner = task_lo OR winner = task_hi)

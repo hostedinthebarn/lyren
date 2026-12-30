@@ -17,7 +17,8 @@
 //
 // Anonymity is a project setting, anonymous by default (projects.prioritize_named_votes). A set is named only when
 // every project its tasks live in is named; then, and only then, do the answers of others (with who gave them)
-// leave this file. Otherwise a caller sees their own answers and counts, never another voter's.
+// leave this file. Otherwise a caller sees their own answers and counts, never another voter's. Turning the setting
+// on names only the votes cast from then on (Gary, 2026-12-30): each vote keeps whether it was named when given.
 
 import { PRIORITIZE_MAX_ITEMS, type PrioritizeChoiceInput, type PrioritizeProjectSettingsInput, type PrioritizeConfirmInput, type PrioritizeSetCreateInput } from '@shared/schemas';
 import type {
@@ -268,11 +269,11 @@ export function recordChoice(db: Db, ctx: { userId: number }, setId: number, inp
     const hi = Math.max(input.a, input.b);
     const now = nowIso();
     db.run(
-      `INSERT INTO prioritization_comparisons (set_id, task_lo, task_hi, winner, voter_key, answered_by, answered_at)
-       VALUES (:setId, :lo, :hi, :winner, :voter, :userId, :now)
+      `INSERT INTO prioritization_comparisons (set_id, task_lo, task_hi, winner, voter_key, answered_by, answered_at, named)
+       VALUES (:setId, :lo, :hi, :winner, :voter, :userId, :now, :named)
        ON CONFLICT (set_id, task_lo, task_hi, voter_key) DO UPDATE
-         SET winner = excluded.winner, answered_by = excluded.answered_by, answered_at = excluded.answered_at`,
-      { setId, lo, hi, winner: input.winner, voter: voterKey(ctx.userId), userId: ctx.userId, now },
+         SET winner = excluded.winner, answered_by = excluded.answered_by, answered_at = excluded.answered_at, named = excluded.named`,
+      { setId, lo, hi, winner: input.winner, voter: voterKey(ctx.userId), userId: ctx.userId, now, named: isNamed(db, setId) ? 1 : 0 },
     );
     return { a: lo, b: hi, winner: input.winner, answeredBy: ctx.userId, answeredAt: now };
   });
@@ -289,7 +290,8 @@ export function undoChoice(db: Db, ctx: { userId: number }, setId: number, a: nu
 }
 
 /**
- * The caller's own answers; in a named set (see isNamed) everyone's, each with who gave it. In an anonymous set
+ * The caller's own answers; in a named set (see isNamed) also the others' that were named when cast, each with who
+ * gave it. An answer given while the set was anonymous is never returned to anyone else. In an anonymous set
  * nobody else's answer, nor an id of anyone else, is returned.
  */
 export function listChoices(db: Db, ctx: { userId: number }, setId: number): PrioritizeChoiceDTO[] {
@@ -298,7 +300,7 @@ export function listChoices(db: Db, ctx: { userId: number }, setId: number): Pri
   return db
     .all<{ task_lo: number; task_hi: number; winner: number | null; voter_key: string; answered_by: number | null; answered_at: string }>(
       `SELECT task_lo, task_hi, winner, voter_key, answered_by, answered_at FROM prioritization_comparisons
-        WHERE set_id = :setId AND (:named = 1 OR voter_key = :voter) ORDER BY id`,
+        WHERE set_id = :setId AND ((:named = 1 AND named = 1) OR voter_key = :voter) ORDER BY id`,
       { setId, named: named ? 1 : 0, voter: voterKey(ctx.userId) },
     )
     .map((r) => ({ a: r.task_lo, b: r.task_hi, winner: r.winner, answeredBy: r.answered_by, answeredAt: r.answered_at }));
@@ -387,7 +389,7 @@ export function getProjectSettings(db: Db, projectId: number): PrioritizeProject
   return { projectId: p.id, namedVotes: p.named === 1 };
 }
 
-/** Change it. Admins only (the route's check). It applies to every set of the project, past ones included. */
+/** Change it. Admins only (the route's check). Turning it on names only votes cast from then on; turning it off hides every name. */
 export function setProjectSettings(db: Db, projectId: number, input: PrioritizeProjectSettingsInput): PrioritizeProjectSettingsDTO {
   getProjectSettings(db, projectId);
   db.run('UPDATE projects SET prioritize_named_votes = :named WHERE id = :projectId', { projectId, named: input.namedVotes ? 1 : 0 });

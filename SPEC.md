@@ -559,7 +559,9 @@ the two tasks, or NULL for a tie. Answering a pair again replaces the earlier an
   (`projects.prioritize_named_votes`, default 0 = anonymous; `GET/PUT /api/prioritize/projects/:id/settings`, PUT
   admins only). A set is named only when every project of its live tasks is named. Anonymous: a caller sees their own
   answers and counts (`voters`, `myAnswered`), never another voter's answer or id, whatever their role. Named: `choices`
-  returns everyone's, with `answeredBy`. Archive: each comparison has an optional `voter` number (per set, no
+  also returns the others' votes that were named when cast (`named` on the row), with `answeredBy`. **A vote cast
+  while the set was anonymous stays anonymous** (Gary, 2026-12-30), whatever the setting says later; an imported
+  vote and one from before migration 8 count as anonymous. Archive: each comparison has an optional `voter` number (per set, no
   identity), and projects an optional `prioritizeNamedVotes`. **Migration 8 rebuilds the comparisons table and is not
   additive** (`compatibleFrom` 8): an older build refuses the database, so roll back from the pre-upgrade snapshot.
   Not built: closing a set (confirming already ends it), per-pair agreement figures, adaptive sharing of one sequence.

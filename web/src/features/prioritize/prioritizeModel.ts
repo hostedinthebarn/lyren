@@ -42,7 +42,7 @@ export function hasSelectionDraft(name: string, untickedCount: number): boolean 
  */
 export function votersNote(voters: number, namedVotes: boolean): string {
   const count = voters === 1 ? '1 person has voted' : `${voters} people have voted`;
-  if (namedVotes) return `${count}. This project shows who voted.`;
+  if (namedVotes) return `${count}. This project shows who voted. Votes cast while it was anonymous stay anonymous.`;
   const leak = voters === 2 ? ' With only two voters, each can tell how the other answered.' : '';
   return `${count}. Votes are anonymous.${leak}`;
 }
