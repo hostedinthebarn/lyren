@@ -130,6 +130,9 @@ export const GATE_RULES: Readonly<Record<string, GateRule>> = {
   'DELETE /api/boards/:id': remove(),
   'POST /api/boards/:id/duplicate': edit(),
 
+  // Custom field definitions (GEN-274 step 3): read only, any role.
+  'GET /api/fields': view(),
+
   'GET /api/tags': view(),
   'POST /api/tags': edit(),
   'PATCH /api/tags/:id': edit(),

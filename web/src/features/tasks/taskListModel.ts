@@ -14,8 +14,8 @@ import {
   type StatusCategory,
 } from '@shared/constants';
 import { dueBucket, dueBucketDropDate, type ISODate, type WeekStart } from '@shared/dates';
-import type { TaskCreateInput, TaskFilter, TaskSort, TaskSortField } from '@shared/schemas';
-import type { EpicDTO, MilestoneDTO, ProjectDTO, StatusDTO, TaskDTO } from '@shared/types';
+import type { CustomFilter, TaskCreateInput, TaskFilter, TaskSort, TaskSortField } from '@shared/schemas';
+import type { EpicDTO, FieldDefDTO, MilestoneDTO, ProjectDTO, StatusDTO, TaskDTO } from '@shared/types';
 
 export type TaskListGroupBy = 'none' | 'status' | 'statusCategory' | 'priority' | 'project' | 'milestone' | 'epic' | 'due';
 
@@ -49,6 +49,20 @@ export const SORT_FIELD_LABELS: Record<TaskSortField, string> = {
   status: 'Status',
   priorityRank: 'Priority rank',
 };
+
+/** The name of a sort in the menu: a built-in field's label, or the custom field's name (its key if gone). */
+export function sortLabelOf(sort: TaskSort, fields: readonly FieldDefDTO[]): string {
+  if (sort.field === 'custom') return fields.find((f) => f.key === sort.key)?.name ?? sort.key;
+  return SORT_FIELD_LABELS[sort.field];
+}
+
+/** A sort or filter on a field that is gone (archived, deleted) is dropped rather than 400ing the list. */
+export function usableSort(sort: TaskSort, fields: readonly FieldDefDTO[]): TaskSort {
+  return sort.field === 'custom' && !fields.some((f) => f.key === sort.key) ? DEFAULT_TASK_LIST_SORT : sort;
+}
+export function usableCustomFilters(list: readonly CustomFilter[], fields: readonly FieldDefDTO[]): CustomFilter[] {
+  return list.filter((c) => fields.some((f) => f.key === c.key));
+}
 
 export const DEFAULT_TASK_LIST_SORT: TaskSort = { field: 'manual', dir: 'asc' };
 
@@ -101,6 +115,8 @@ export interface TaskListView {
    * empty state. Omitted: the filter's own `archived` mode.
    */
   showArchived?: boolean;
+  /** The toolbar's filters on custom fields, ANDed with the filter's own (usableCustomFilters has dropped the gone ones). */
+  custom?: readonly CustomFilter[];
 }
 
 function withArchived(out: TaskFilter, filter: TaskFilter, show: boolean): TaskFilter {
@@ -126,6 +142,7 @@ export function effectiveTaskFilter(filter: TaskFilter, view: TaskListView): Tas
   else delete out.search;
   if (view.showClosed) delete out.closedWithinDays;
   else out.closedWithinDays = 0;
+  if (view.custom && view.custom.length > 0) out.custom = [...(filter.custom ?? []), ...view.custom];
   return archivedChanged ? withArchived(out, filter, showArchived) : out;
 }
 

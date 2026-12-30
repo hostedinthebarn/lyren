@@ -22,6 +22,7 @@ import { projectRoutes } from '../routes/projects';
 import { searchRoutes } from '../routes/search';
 import { settingsRoutes } from '../routes/settings';
 import { statusRoutes } from '../routes/statuses';
+import { fieldRoutes } from '../routes/fields';
 import { tagRoutes } from '../routes/tags';
 import { taskRoutes } from '../routes/tasks';
 import { timelineRoutes } from '../routes/timeline';
@@ -55,6 +56,7 @@ export function createSpaceApp(deps: Deps): Hono<AppEnv> {
   app.route('/api/prioritize', prioritizeRoutes(deps));
   app.route('/api/boards', boardRoutes(deps));
   app.route('/api/tags', tagRoutes(deps));
+  app.route('/api/fields', fieldRoutes(deps));
   app.route('/api/statuses', statusRoutes(deps));
   app.route('/api/settings', settingsRoutes(deps));
   app.route('/api/data', dataRoutes(deps));

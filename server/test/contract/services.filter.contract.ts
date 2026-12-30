@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { DUE_PRESETS, STATUS_CATEGORIES, type Priority, type StatusCategory } from '@shared/constants';
 import { addDays, type WeekStart } from '@shared/dates';
 import { buildFilterContext, compareTasks, matchesTaskFilter, type SortContext } from '@shared/filter';
-import { TASK_SORT_FIELDS, taskFilterSchema, type TaskFilter, type TaskSort } from '@shared/schemas';
+import { TASK_SORT_FIELDS, taskFilterSchema, type CustomFilter, type TaskFilter, type TaskSort } from '@shared/schemas';
 import type { TaskDTO } from '@shared/types';
 import type { Db } from '../../src/db';
 import type { StatusRow, TaskRow } from '../../src/services/rows';
@@ -32,6 +32,8 @@ const WORDS = [
   'Ärger', 'ärger', 'ÉTÉ', 'été', 'Straße', 'alpha', 'Alpha', 'BETA', 'beta', 'Gamma', 'ΣΊΣΥΦΟΣ', 'σίσυφος',
   'naïve', 'İstanbul', 'login', 'Login-Bug', 'fix', 'FIX', 'deploy', 'Zebra', 'zebra', '🚀', 'web', 'API', 'café',
 ];
+/** Bounds on and around the stored custom values (inclusive means equal values match). */
+const CUSTOM_BOUNDS = [-3, -2.5, -1, 0, 0.1, 1, 2.5, 3, 3.25, 8, 13, 20, 1e6];
 const SEARCHES = [
   'ärger', 'ÄRGER', 'été', 'ÉTÉ', 'straße', 'STRASSE', 'σίσυφος', 'ς', 'naïve', 'i̇stanbul', 'istanbul',
   'login bug', 'Login-Bug', 'fix deploy', 'alp', 'web-1', 'web-', '-1', 'Web-12', 'gam-3', 'zebra   🚀',
@@ -49,6 +51,8 @@ interface World {
   /** Draws the assigneeIds criterion of randomFilter. */
   assigneeRnd: ReturnType<typeof prng>;
   assigneeIds: number[];
+  /** Draws the custom criterion of randomFilter. */
+  customRnd: ReturnType<typeof prng>;
   statuses: StatusRow[];
   projects: Array<{ id: number; status: 'active' | 'on_hold' | 'completed' | 'archived' }>;
   projectIds: number[];
@@ -158,6 +162,32 @@ function buildWorld({ db }: SpaceDb): World {
     if (assignRnd.chance(0.6)) db.run('UPDATE tasks SET assignee_id = :a WHERE id = :id', { id, a: assignRnd.pick(assigneeIds) });
   }
 
+  // Custom number fields (GEN-274 step 3), from a generator of their own, after everything above. `effort` has
+  // decimals, negatives, zero and many equal values; `score` is mostly empty; `old` is archived (its values are
+  // never read).
+  const fieldRnd = prng(8088);
+  const defs: Array<[string, string, string, number]> = [
+    ['effort', 'Effort', 'number', 0.6],
+    ['score', 'Score', 'number', 0.1],
+    ['old', 'Old', 'number', 0.5],
+  ];
+  for (const [key, name, type, fill] of defs) {
+    const fieldId = db.run(
+      `INSERT INTO field_defs (key, name, type, scope, position, archived_at, created_at, updated_at)
+       VALUES (:key, :name, :type, 'all', 0, :archivedAt, :t, :t)`,
+      { key, name, type, archivedAt: key === 'old' ? timestamps[0]! : null, t: timestamps[0]! },
+    ).lastInsertRowid;
+    for (const id of ids) {
+      if (!fieldRnd.chance(fill)) continue;
+      const value = fieldRnd.pick([-2.5, -1, 0, 0, 0.1, 1, 1, 2.5, 2.5, 3.25, 8, 13, 1e6]);
+      db.run(
+        `INSERT INTO field_values (field_id, entity_type, entity_id, value_num, updated_at)
+         VALUES (:fieldId, 'task', :id, :value, :t)`,
+        { fieldId, id, value, t: timestamps[0]! },
+      );
+    }
+  }
+
   const rows = db.all<TaskRow>('SELECT * FROM tasks ORDER BY id');
   const byDay = new Map<string, TaskDTO[]>();
   const at = (today: string): TaskDTO[] => {
@@ -172,6 +202,7 @@ function buildWorld({ db }: SpaceDb): World {
     slipRnd: prng(4242),
     assigneeRnd: prng(6161),
     assigneeIds,
+    customRnd: prng(9911),
     statuses,
     projects,
     projectIds,
@@ -218,6 +249,16 @@ function randomFilter(rnd: ReturnType<typeof prng>, w: World): TaskFilter {
   if (w.assigneeRnd.chance(0.3)) {
     const a = w.assigneeRnd;
     f.assigneeIds = a.chance(0.15) ? [null] : [...a.subset(w.assigneeIds, 0.4), ...(a.chance(0.35) ? [null] : [])];
+  }
+  if (w.customRnd.chance(0.25)) {
+    const c = w.customRnd;
+    f.custom = Array.from({ length: c.int(1, 2) }, () => {
+      const crit: CustomFilter = { key: c.pick(['effort', 'effort', 'score']) };
+      if (c.chance(0.5)) crit.min = c.pick(CUSTOM_BOUNDS);
+      if (c.chance(0.5)) crit.max = c.pick(CUSTOM_BOUNDS);
+      if (c.chance(0.3)) crit.hasValue = c.chance(0.5);
+      return crit;
+    });
   }
   return f;
 }
@@ -309,6 +350,22 @@ export function defineFilterContract(kind: string, withSpaceDb: WithSpaceDb): vo
           { slipped: true },
           { slipped: false },
           { slipped: true, due: ['overdue'] },
+          // Custom fields: one criterion, edges. Bounds are inclusive; no value never passes a bound.
+          { custom: [] },
+          { custom: [{ key: 'effort' }] },
+          { custom: [{ key: 'effort', min: 2.5 }] },
+          { custom: [{ key: 'effort', max: 2.5 }] },
+          { custom: [{ key: 'effort', min: 2.5, max: 2.5 }] },
+          { custom: [{ key: 'effort', min: 3, max: 1 }] },
+          { custom: [{ key: 'effort', min: -3, max: -1 }] },
+          { custom: [{ key: 'effort', min: 0 }] },
+          { custom: [{ key: 'effort', hasValue: true }] },
+          { custom: [{ key: 'effort', hasValue: false }] },
+          { custom: [{ key: 'effort', hasValue: false, min: 0 }] },
+          { custom: [{ key: 'effort', hasValue: true, min: 0 }] },
+          { custom: [{ key: 'score', hasValue: false }] },
+          { custom: [{ key: 'effort', min: 1 }, { key: 'score', hasValue: true }] },
+          { custom: [{ key: 'effort', hasValue: false }], archived: 'include', includeArchivedProjects: true },
         ];
         for (const today of TODAYS) {
           for (const weekStartsOn of [0, 1] as const) {
@@ -364,6 +421,51 @@ export function defineFilterContract(kind: string, withSpaceDb: WithSpaceDb): vo
             ids: expected.slice(offset, offset + limit),
           });
           expect(result.total).toBe(expected.length);
+        }
+      }));
+
+    it('orders by a custom field: nulls last both ways, ties by rank then id, paged', () =>
+      withWorld((w) => {
+        const all: TaskFilter = { archived: 'include', includeArchivedProjects: true };
+        const { sctx } = contexts(w, '2026-03-15', 1);
+        expect(w.tasks.some((t) => t.custom?.effort === undefined)).toBe(true);
+        expect(w.tasks.filter((t) => t.custom?.effort === 2.5).length).toBeGreaterThan(3);
+        for (const key of ['effort', 'score']) {
+          for (const dir of ['asc', 'desc'] as const) {
+            const sort: TaskSort = { field: 'custom', key, dir };
+            const expected = [...w.tasks].sort((a, b) => compareTasks(a, b, sort, sctx)).map((t) => t.id);
+            const actual = queryTasks(w.db, { filter: all, sort, limit: 5000 }, { nowMs: NOW_MS }).tasks.map((t) => t.id);
+            expect({ sort, actual }).toEqual({ sort, actual: expected });
+            // The values with none come last in either direction.
+            const withValue = w.tasks.filter((t) => t.custom?.[key] !== undefined).length;
+            expect(actual.slice(withValue).every((id) => w.tasks.find((t) => t.id === id)!.custom?.[key] === undefined)).toBe(true);
+          }
+        }
+        // Random filter + custom sort + paging (the paged path reads ids, the long one LIMIT/OFFSET).
+        const rnd = prng(77);
+        for (let i = 0; i < 150; i++) {
+          const filter = randomFilter(rnd, w);
+          const sort: TaskSort = { field: 'custom', key: rnd.pick(['effort', 'score']), dir: rnd.pick(['asc', 'desc'] as const) };
+          const today = rnd.pick(TODAYS);
+          const { fctx } = contexts(w, today, 1);
+          const expected = w
+            .at(today)
+            .filter((t) => matchesTaskFilter(t, filter, fctx))
+            .sort((a, b) => compareTasks(a, b, sort, sctx))
+            .map((t) => t.id);
+          const limit = rnd.pick([1, 5, 20, 600, 5000]);
+          const offset = rnd.pick([0, 0, 3, 17, 150]);
+          const result = queryTasks(w.db, { filter, sort, today, weekStartsOn: 1, limit, offset }, { nowMs: NOW_MS });
+          expect({ filter, sort, ids: result.tasks.map((t) => t.id) }).toEqual({ filter, sort, ids: expected.slice(offset, offset + limit) });
+          expect(result.total).toBe(expected.length);
+        }
+      }));
+
+    it('refuses a custom key that is unknown or archived, in a filter and in a sort', () =>
+      withWorld((w) => {
+        for (const key of ['nope', 'old', 'constructor']) {
+          expect(() => queryTasks(w.db, { filter: { custom: [{ key, min: 1 }] } })).toThrow(/Unknown field/);
+          expect(() => queryTasks(w.db, { sort: { field: 'custom', key, dir: 'asc' } })).toThrow(/Unknown field/);
         }
       }));
 
