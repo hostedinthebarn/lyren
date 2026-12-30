@@ -96,6 +96,19 @@ export function applyTaskPatch(
     next.adjustedDueDate = next.dueDate;
   }
   if (patch.estimate !== undefined) set('estimate', patch.estimate);
+  if (patch.custom) {
+    // Custom number fields: a number sets, null clears (the server's answer replaces this).
+    const custom = { ...task.custom };
+    for (const [key, value] of Object.entries(patch.custom)) {
+      if (value === null) delete custom[key];
+      else custom[key] = value;
+    }
+    if (JSON.stringify(custom) !== JSON.stringify(task.custom ?? {})) {
+      if (Object.keys(custom).length > 0) next.custom = custom;
+      else delete next.custom;
+      fieldsChanged = true;
+    }
+  }
   if (patch.archived !== undefined && patch.archived !== (task.archivedAt !== null)) {
     set('archivedAt', patch.archived ? new Date().toISOString() : null);
   }
@@ -170,6 +183,9 @@ export function inverseTaskPatch(task: TaskDTO, patch: TaskPatch): TaskPatch {
   if (patch.startDate !== undefined) undo.startDate = task.startDate;
   if (patch.dueDate !== undefined) undo.dueDate = task.dueDate;
   if (patch.estimate !== undefined) undo.estimate = task.estimate;
+  if (patch.custom) {
+    undo.custom = Object.fromEntries(Object.keys(patch.custom).map((key) => [key, task.custom?.[key] ?? null]));
+  }
   if (patch.archived !== undefined) undo.archived = task.archivedAt !== null;
   if (patch.projectId !== undefined || patch.epicId !== undefined) {
     undo.projectId = task.projectId;

@@ -72,6 +72,7 @@ const EXPECTED: Record<string, GateRule> = {
   'PATCH /api/boards/:id': edit(),
   'DELETE /api/boards/:id': remove(),
   'POST /api/boards/:id/duplicate': edit(),
+  'GET /api/fields': view(),
   'GET /api/tags': view(),
   'POST /api/tags': edit(),
   'PATCH /api/tags/:id': edit(),

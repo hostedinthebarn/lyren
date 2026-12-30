@@ -339,6 +339,16 @@ describe('inverseTaskPatch', () => {
     expect(applyTaskPatch(moved, inverseTaskPatch(ranked, { position: 'top' }), boot).rank).toBe('a3');
   });
 
+  it('applies and undoes a custom field patch (a number sets, null clears)', () => {
+    const withValue = { ...original, custom: { effort: 3 } };
+    expect(applyTaskPatch(original, { custom: { effort: 5 } }, boot).custom).toEqual({ effort: 5 });
+    expect(applyTaskPatch(withValue, { custom: { effort: null } }, boot).custom).toBeUndefined();
+    expect(applyTaskPatch(withValue, { custom: { effort: 3 } }, boot).updatedAt).toBe(withValue.updatedAt);
+    expect(inverseTaskPatch(withValue, { custom: { effort: 9, other: 1 } })).toEqual({ custom: { effort: 3, other: null } });
+    const changed = applyTaskPatch(withValue, { custom: { effort: 9 } }, boot);
+    expect(applyTaskPatch(changed, inverseTaskPatch(withValue, { custom: { effort: 9 } }), boot).custom).toEqual({ effort: 3 });
+  });
+
   it('round-trips board drop patches', () => {
     const patches: TaskUpdateInput[] = [
       { statusId: 3, epicId: 5 },

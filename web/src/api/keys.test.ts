@@ -17,6 +17,7 @@ const spaceKeys = (sid: string): ReadonlyArray<readonly unknown[]> => [
   qk.tasksAll(sid),
   qk.taskQueries(sid),
   qk.taskQuery(sid, { limit: 5 }),
+  qk.fields(sid),
   qk.taskDetails(sid),
   qk.task(sid, 1),
   qk.taskByRef(sid, 'web-1'),

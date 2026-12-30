@@ -377,6 +377,15 @@ export type TaskBulkDeleteInput = z.input<typeof taskBulkDeleteInput>;
 // Task filter & sort (used by /api/tasks/query and stored inside board configs)
 // ---------------------------------------------------------------------------
 
+const customBound = z.number().finite().min(-1e12).max(1e12);
+export const customFilterSchema = z.strictObject({
+  key: fieldKeySchema,
+  min: customBound.optional(),
+  max: customBound.optional(),
+  hasValue: z.boolean().optional(),
+});
+export type CustomFilter = z.infer<typeof customFilterSchema>;
+
 /**
  * All present criteria are ANDed. Within an array criterion values are ORed.
  * An omitted or EMPTY array means "no constraint". `null` inside milestoneIds /
@@ -410,6 +419,11 @@ export const taskFilterSchema = z.object({
   slipped: z.boolean().optional(),
   /** true: only tasks with a confirmed priority rank; false: only those without one (HL-5). */
   hasPriorityRank: z.boolean().optional(),
+  /**
+   * Custom number fields (GEN-274 step 3), ANDed. Per entry: `min` / `max` are inclusive bounds (a task without a
+   * value never passes one); `hasValue` true = only tasks with a value, false = only tasks with none.
+   */
+  custom: z.array(customFilterSchema).max(10).optional(),
 });
 export type TaskFilter = z.infer<typeof taskFilterSchema>;
 
@@ -419,10 +433,18 @@ export const TASK_SORT_FIELDS = [
 ] as const;
 export type TaskSortField = (typeof TASK_SORT_FIELDS)[number];
 
-export const taskSortSchema = z.object({
-  field: z.enum(TASK_SORT_FIELDS),
-  dir: z.enum(['asc', 'desc']),
-});
+export const taskSortSchema = z.union([
+  z.object({
+    field: z.enum(TASK_SORT_FIELDS),
+    dir: z.enum(['asc', 'desc']),
+  }),
+  /** By a custom number field's value, tasks with none last in both directions (GEN-274 step 3). */
+  z.object({
+    field: z.literal('custom'),
+    key: fieldKeySchema,
+    dir: z.enum(['asc', 'desc']),
+  }),
+]);
 export type TaskSort = z.infer<typeof taskSortSchema>;
 
 export const taskQueryInput = z.object({
