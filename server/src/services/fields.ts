@@ -190,3 +190,27 @@ export function writeCustomValues(db: Db, entity: FieldEntity, entityId: number,
     }
   }
 }
+
+/**
+ * The ids of the number fields a task filter or sort names, by key. An unknown, archived, non-number or
+ * non-task key is a 400 naming it (not an empty list: a typo would look like "no tasks").
+ */
+export function resolveTaskFieldIds(db: Db, keys: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (keys.length === 0) return out;
+  const defs = new Map(
+    db
+      .all<FieldDefRow>('SELECT * FROM field_defs WHERE key IN (SELECT value FROM json_each(:keys))', { keys: jsonList(keys) })
+      .map((d) => [d.key, d]),
+  );
+  for (const key of new Set(keys)) {
+    const def = defs.get(key);
+    if (!def || def.archived_at !== null) throw badRequest(`Unknown field “${key}”`, [{ path: `custom.${key}`, message: 'No such field' }]);
+    if (def.type !== 'number') throw badRequest(`Field “${key}” is not a number field`, [{ path: `custom.${key}`, message: 'Not a number field' }]);
+    if (def.scope !== 'all' && def.scope !== 'task') {
+      throw badRequest(`Field “${key}” doesn't apply to tasks`, [{ path: `custom.${key}`, message: `Applies to ${def.scope} only` }]);
+    }
+    out.set(key, def.id);
+  }
+  return out;
+}

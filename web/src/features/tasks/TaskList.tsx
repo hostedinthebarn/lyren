@@ -12,9 +12,10 @@ import { Archive, CalendarClock, CalendarDays, ChevronRight, ListTodo, Milestone
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { STATUS_CATEGORY_META, type Priority, type StatusCategory } from '@shared/constants';
 import { buildFilterContext, compareTasks, matchesTaskFilter } from '@shared/filter';
-import type { TaskCreateInput, TaskFilter, TaskSort } from '@shared/schemas';
+import type { CustomFilter, TaskCreateInput, TaskFilter, TaskSort } from '@shared/schemas';
 import type { TaskDTO } from '@shared/types';
 import { useLookups, type Lookups } from '../../api/bootstrap';
+import { useFieldDefs } from '../../api/fields';
 import { useTaskQuery } from '../../api/tasks';
 import { useSpace } from '../../app/space';
 import { EpicDot, PriorityIcon, StatusIcon, statusFraction, TaskRow, useSharedToday } from '../../components/domain';
@@ -41,6 +42,8 @@ import {
   pruneSelection,
   quickAddDefaults,
   serverTaskFilter,
+  usableCustomFilters,
+  usableSort,
   type GroupContext,
   type TaskListGroupBy,
 } from './taskListModel';
@@ -114,13 +117,17 @@ export function TaskList({
   const [showClosed, setShowClosed] = useSeededState(initialShowClosed(filter));
   // Without a toolbar it can only be turned on from the empty state ("Hide archived" undoes it).
   const [showArchived, setShowArchived] = useSeededState(initialShowArchived(filter));
-  const [sortState, setSort] = useSeededState<TaskSort>(sort ?? DEFAULT_TASK_LIST_SORT);
+  const fieldDefs = useFieldDefs();
+  const [chosenSort, setSort] = useSeededState<TaskSort>(sort ?? DEFAULT_TASK_LIST_SORT);
+  const sortState = useMemo(() => usableSort(chosenSort, fieldDefs), [chosenSort, fieldDefs]);
+  const [chosenCustom, setCustomFilters] = useState<CustomFilter[]>([]);
+  const customFilters = useMemo(() => usableCustomFilters(chosenCustom, fieldDefs), [chosenCustom, fieldDefs]);
   const [groupState, setGroupBy] = useSeededState<TaskListGroupBy>(groupBy ?? 'none');
   const groupChoices = useMemo(() => groupByChoices(filter), [filter]);
 
   const view = useMemo(
-    () => ({ enabled: toolbar, search: debouncedSearch, showClosed, showArchived }),
-    [toolbar, debouncedSearch, showClosed, showArchived],
+    () => ({ enabled: toolbar, search: debouncedSearch, showClosed, showArchived, custom: customFilters }),
+    [toolbar, debouncedSearch, showClosed, showArchived, customFilters],
   );
   const effectiveFilter = useMemo(() => effectiveTaskFilter(filter, view), [filter, view]);
 
@@ -408,6 +415,9 @@ export function TaskList({
           onShowArchivedChange={setShowArchived}
           sort={sortState}
           onSortChange={setSort}
+          fields={fieldDefs}
+          customFilters={customFilters}
+          onCustomFiltersChange={setCustomFilters}
           groupBy={groupState}
           groupChoices={groupChoices}
           onGroupByChange={setGroupBy}

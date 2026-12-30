@@ -37,6 +37,11 @@ export function effectiveDueDate(task: Pick<TaskDTO, 'dueDate' | 'adjustedDueDat
   return task.slipDays > 0 ? task.adjustedDueDate : task.dueDate;
 }
 
+/** A task's value of a custom number field, null when it has none (own keys only: `constructor` is a legal key). */
+export function customValueOf(task: Pick<TaskDTO, 'custom'>, key: string): number | null {
+  return task.custom && Object.hasOwn(task.custom, key) ? (task.custom[key] ?? null) : null;
+}
+
 function nonEmpty<T>(arr: readonly T[] | undefined): arr is readonly T[] {
   return Array.isArray(arr) && arr.length > 0;
 }
@@ -115,6 +120,16 @@ export function matchesTaskFilter(task: TaskDTO, filter: TaskFilter, ctx: Filter
     if (filter.dueTo && dueDate > filter.dueTo) return false;
   }
 
+  if (nonEmpty(filter.custom)) {
+    for (const c of filter.custom) {
+      const v = customValueOf(task, c.key);
+      if (c.hasValue === true && v === null) return false;
+      if (c.hasValue === false && v !== null) return false;
+      if (c.min !== undefined && (v === null || v < c.min)) return false;
+      if (c.max !== undefined && (v === null || v > c.max)) return false;
+    }
+  }
+
   if (filter.slipped && !(task.slipDays > 0)) return false;
   if (filter.hasPriorityRank !== undefined && (task.priorityRank !== null) !== filter.hasPriorityRank) return false;
 
@@ -162,6 +177,7 @@ const cmpPrimitive = <T extends string | number>(x: T, y: T): number => (x < y ?
  * Comparator implementing TaskSort. Rules (mirrored by the SQL ORDER BY):
  *  - 'manual': rank, then id (dir 'desc' reverses both).
  *  - dueDate/startDate/estimate/priorityRank: nulls always last, dir applies to non-null values; dueDate is effectiveDueDate.
+ *  - custom: the value of the custom number field `key`, nulls last, like estimate.
  *  - priority: 0 ("no priority") always last; dir applies to 1..4 ('desc' = urgent first).
  *  - title: case-insensitive (ASCII lower-casing, like SQLite NOCASE).
  *  - status: by status position.
@@ -191,6 +207,9 @@ export function compareTasks(a: TaskDTO, b: TaskDTO, sort: TaskSort, ctx: SortCo
       break;
     case 'priorityRank':
       r = cmpNullsLast(a.priorityRank, b.priorityRank, (x, y) => sign * cmpPrimitive(x, y));
+      break;
+    case 'custom':
+      r = cmpNullsLast(customValueOf(a, sort.key), customValueOf(b, sort.key), (x, y) => sign * cmpPrimitive(x, y));
       break;
     case 'createdAt':
       r = sign * cmpPrimitive(a.createdAt, b.createdAt);

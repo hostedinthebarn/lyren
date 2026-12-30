@@ -5,6 +5,7 @@ import { Fragment, type ReactNode } from 'react';
 import type { TaskUpdateInput } from '@shared/schemas';
 import type { TaskDTO } from '@shared/types';
 import { useLookups } from '../../api/bootstrap';
+import { useFieldDefs } from '../../api/fields';
 import {
   AssigneePicker,
   DatePicker,
@@ -19,6 +20,7 @@ import {
 } from '../../components/domain';
 import { formatDate } from '../../lib/format';
 import { useIsMobile } from '../../lib/hooks';
+import { CustomFieldRows } from './CustomFieldRows';
 import type { SaveOptions } from './useTaskSave';
 import { ignoreRejection } from './useTaskSave';
 
@@ -36,6 +38,7 @@ export interface TaskPropertiesProps {
 export function TaskProperties({ task, save, readOnly = false }: TaskPropertiesProps) {
   const { statusById, projectById } = useLookups();
   const compact = useIsMobile();
+  const fieldDefs = useFieldDefs();
   const closed = taskIsClosed(task, statusById);
   const run = (patch: TaskUpdateInput, opts?: SaveOptions) => ignoreRejection(save(patch, opts));
   const tagIds = task.tags.map((t) => t.id);
@@ -109,6 +112,13 @@ export function TaskProperties({ task, save, readOnly = false }: TaskPropertiesP
       <Row label="Estimate">
         <EstimatePicker value={task.estimate} onChange={(estimate) => run({ estimate })} triggerProps={fullWidth} />
       </Row>
+      <CustomFieldRows
+        defs={fieldDefs}
+        task={task}
+        readOnly={readOnly}
+        onSave={(key, value) => run({ custom: { [key]: value } })}
+        Row={Row}
+      />
     </>
   );
 

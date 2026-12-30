@@ -374,3 +374,29 @@ describe('archiveTargets', () => {
     expect(archiveTargets([gone])).toEqual({ archive: [], unarchive: [2] });
   });
 });
+
+describe('custom fields in the list (GEN-274 step 3)', () => {
+  const fields = [{ id: 1, key: 'effort', name: 'Effort', type: 'number', scope: 'all', position: 0, archivedAt: null }] as const;
+  it('names a custom sort by its field, and a gone one by its key', async () => {
+    const { sortLabelOf } = await import('./taskListModel');
+    expect(sortLabelOf({ field: 'custom', key: 'effort', dir: 'asc' }, fields)).toBe('Effort');
+    expect(sortLabelOf({ field: 'custom', key: 'gone', dir: 'asc' }, fields)).toBe('gone');
+    expect(sortLabelOf({ field: 'dueDate', dir: 'asc' }, fields)).toBe('Due date');
+  });
+  it('drops a sort or filter on a field that is gone instead of failing the list', async () => {
+    const { usableSort, usableCustomFilters, DEFAULT_TASK_LIST_SORT } = await import('./taskListModel');
+    expect(usableSort({ field: 'custom', key: 'gone', dir: 'desc' }, fields)).toBe(DEFAULT_TASK_LIST_SORT);
+    expect(usableSort({ field: 'custom', key: 'effort', dir: 'desc' }, fields)).toEqual({ field: 'custom', key: 'effort', dir: 'desc' });
+    expect(usableCustomFilters([{ key: 'gone', min: 1 }, { key: 'effort', min: 1 }], fields)).toEqual([{ key: 'effort', min: 1 }]);
+  });
+  it('adds the toolbar filters to the filter\'s own, only with a toolbar', async () => {
+    const { effectiveTaskFilter } = await import('./taskListModel');
+    const view = { enabled: true, search: '', showClosed: true, custom: [{ key: 'effort', min: 2 }] };
+    expect(effectiveTaskFilter({ custom: [{ key: 'score', hasValue: true }] }, view).custom).toEqual([
+      { key: 'score', hasValue: true },
+      { key: 'effort', min: 2 },
+    ]);
+    expect(effectiveTaskFilter({}, { ...view, custom: [] }).custom).toBeUndefined();
+    expect(effectiveTaskFilter({}, { ...view, enabled: false }).custom).toBeUndefined();
+  });
+});

@@ -66,6 +66,7 @@ export const qk = {
   tasksAll: (spaceId: string) => ['space', spaceId, 'tasks'] as const,
   taskQueries: (spaceId: string) => ['space', spaceId, 'tasks', 'query'] as const,
   taskQuery: (spaceId: string, input: TaskQueryInput) => ['space', spaceId, 'tasks', 'query', input] as const,
+  fields: (spaceId: string) => ['space', spaceId, 'fields'] as const,
   taskDetails: (spaceId: string) => ['space', spaceId, 'tasks', 'detail'] as const,
   task: (spaceId: string, id: number) => ['space', spaceId, 'tasks', 'detail', id] as const,
   taskByRef: (spaceId: string, ref: string) => ['space', spaceId, 'tasks', 'ref', ref.toUpperCase()] as const,

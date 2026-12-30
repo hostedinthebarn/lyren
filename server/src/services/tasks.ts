@@ -11,8 +11,8 @@ import { searchTokens } from '@shared/filter';
 import type { TaskFilter, TaskQueryInput, TaskSort } from '@shared/schemas';
 import type { TagRef, TaskDTO, TaskQueryResult } from '@shared/types';
 import type { Db, SqlValue } from '../db';
-import { notFound } from '../http/errors';
-import { readCustomValues } from './fields';
+import { badRequest, notFound } from '../http/errors';
+import { readCustomValues, resolveTaskFieldIds } from './fields';
 import { compareTagNames, toTagRef } from './mappers';
 import type { TaskRow } from './rows';
 import { linkFields, readSchedule, slips, type Schedule } from './schedule';
@@ -223,6 +223,8 @@ export interface TaskWhereContext {
    * filters and sorting (effectiveDueDate). None given: every task's own.
    */
   slips?: ReadonlyMap<number, ISODate>;
+  /** Custom field ids by key (resolveTaskFieldIds), for filter.custom; a key missing here is a 400. */
+  fields?: ReadonlyMap<string, number>;
 }
 
 /**
@@ -352,6 +354,20 @@ export function buildTaskWhere(filter: TaskFilter, ctx: TaskWhereContext): SqlFr
     if (filter.dueTo) clauses.push(`${due} <= ${param(filter.dueTo)}`);
   }
 
+  for (const c of filter.custom ?? []) {
+    const fieldId = ctx.fields?.get(c.key);
+    if (fieldId === undefined) throw badRequest(`Unknown field “${c.key}”`);
+    // field_values' primary key (field_id, entity_type, entity_id): one lookup a task.
+    const has = (extra: string[] = []): string =>
+      `EXISTS (SELECT 1 FROM field_values v WHERE v.field_id = ${param(fieldId)} AND v.entity_type = 'task' AND v.entity_id = t.id AND v.value_num IS NOT NULL${extra.map((e) => ` AND ${e}`).join('')})`;
+    if (c.hasValue === false) clauses.push(`NOT ${has()}`);
+    const bounds: string[] = [];
+    if (c.min !== undefined) bounds.push(`v.value_num >= ${param(c.min)}`);
+    if (c.max !== undefined) bounds.push(`v.value_num <= ${param(c.max)}`);
+    if (bounds.length > 0) clauses.push(has(bounds));
+    else if (c.hasValue === true) clauses.push(has());
+  }
+
   if (filter.slipped) {
     clauses.push(ctx.slips && ctx.slips.size > 0 ? 't.id IN (SELECT CAST(key AS INTEGER) FROM json_each(:slips))' : '0');
   }
@@ -400,7 +416,7 @@ export function buildTaskWhere(filter: TaskFilter, ctx: TaskWhereContext): SqlFr
  * Known edge: titles compare as UTF-8 bytes in SQLite but UTF-16 code units in JS, which
  * only differ for supplementary-plane characters vs U+E000–U+FFFF at the same position.
  */
-export function taskOrderBy(sort: TaskSort, slipped?: ReadonlyMap<number, ISODate>): string {
+export function taskOrderBy(sort: TaskSort, slipped?: ReadonlyMap<number, ISODate>, fields?: ReadonlyMap<string, number>): string {
   const dir = sort.dir === 'desc' ? 'DESC' : 'ASC';
   const tie = 't.rank ASC, t.id ASC';
   switch (sort.field) {
@@ -418,6 +434,13 @@ export function taskOrderBy(sort: TaskSort, slipped?: ReadonlyMap<number, ISODat
       return `t.estimate IS NULL, t.estimate ${dir}, ${tie}`;
     case 'priorityRank':
       return `t.priority_rank IS NULL, t.priority_rank ${dir}, ${tie}`;
+    case 'custom': {
+      const fieldId = fields?.get(sort.key);
+      if (fieldId === undefined) throw badRequest(`Unknown field “${sort.key}”`);
+      // fieldId is an integer read from field_defs, not input. Nulls last, ties by rank then id, as estimate.
+      const value = `(SELECT v.value_num FROM field_values v WHERE v.field_id = ${Number(fieldId)} AND v.entity_type = 'task' AND v.entity_id = t.id)`;
+      return `${value} IS NULL, ${value} ${dir}, ${tie}`;
+    }
     case 'createdAt':
       return `t.created_at ${dir}, ${tie}`;
     case 'updatedAt':
@@ -476,11 +499,14 @@ export function queryTasks(db: Db, input: TaskQueryInput = {}, opts: TaskQueryOp
     nowMs: opts.nowMs ?? Date.now(),
     slips: slipped,
   };
+  const sort = input.sort ?? DEFAULT_TASK_SORT;
+  const customKeys = [...(input.filter?.custom ?? []).map((c) => c.key), ...(sort.field === 'custom' ? [sort.key] : [])];
+  const fields = resolveTaskFieldIds(db, customKeys);
+  ctx.fields = fields;
   const where = buildTaskWhere(input.filter ?? {}, ctx);
   const limit = Math.min(Math.max(1, input.limit ?? LIMITS.queryLimitDefault), LIMITS.queryLimitMax);
   const offset = Math.max(0, input.offset ?? 0);
-  const sort = input.sort ?? DEFAULT_TASK_SORT;
-  const orderBy = taskOrderBy(sort, slipped);
+  const orderBy = taskOrderBy(sort, slipped, fields);
   // Extra named parameters are ignored, so :slips goes with every statement (dueDateSql, the slipped filter).
   const whereParams = { ...where.params, ...slipsParam(slipped) };
   const params = { ...whereParams, ...(sort.field === 'status' ? { statusPositions: statusPositions(db) } : {}) };

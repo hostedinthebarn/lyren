@@ -5,9 +5,11 @@
 import { clsx } from 'clsx';
 import { ArrowDownWideNarrow, ArrowUpDown, ArrowUpNarrowWide, CheckSquare, Rows3, Search, X } from 'lucide-react';
 import { LIMITS } from '@shared/constants';
-import { TASK_SORT_FIELDS, type TaskSort } from '@shared/schemas';
+import { TASK_SORT_FIELDS, type CustomFilter, type TaskSort } from '@shared/schemas';
+import type { FieldDefDTO } from '@shared/types';
 import { Button, Checkbox, IconButton, Input, Menu, Spinner, type MenuItem } from '../../components/ui';
-import { GROUP_BY_LABELS, SORT_FIELD_LABELS, type TaskListGroupBy } from './taskListModel';
+import { CustomFieldFilter } from './CustomFieldFilter';
+import { GROUP_BY_LABELS, sortLabelOf, type TaskListGroupBy } from './taskListModel';
 
 const TOGGLE_CLASS = 'shrink-0 whitespace-nowrap px-1';
 
@@ -30,6 +32,10 @@ export interface TaskListToolbarProps {
   onShowArchivedChange: (value: boolean) => void;
   sort: TaskSort;
   onSortChange: (sort: TaskSort) => void;
+  /** The space's custom number fields: extra sort choices and the field filter (nothing when there are none). */
+  fields?: readonly FieldDefDTO[];
+  customFilters?: readonly CustomFilter[];
+  onCustomFiltersChange?: (next: CustomFilter[]) => void;
   groupBy: TaskListGroupBy;
   groupChoices: readonly TaskListGroupBy[];
   onGroupByChange: (groupBy: TaskListGroupBy) => void;
@@ -50,6 +56,9 @@ export function TaskListToolbar({
   onShowArchivedChange,
   sort,
   onSortChange,
+  fields = [],
+  customFilters = [],
+  onCustomFiltersChange,
   groupBy,
   groupChoices,
   onGroupByChange,
@@ -61,9 +70,14 @@ export function TaskListToolbar({
   const sortItems: MenuItem[] = [
     { heading: 'Sort by' },
     ...TASK_SORT_FIELDS.map((field) => ({
-      label: SORT_FIELD_LABELS[field],
+      label: sortLabelOf({ field, dir: sort.dir }, fields),
       checked: sort.field === field,
-      onSelect: () => onSortChange({ ...sort, field }),
+      onSelect: () => onSortChange({ field, dir: sort.dir }),
+    })),
+    ...fields.map((def) => ({
+      label: def.name,
+      checked: sort.field === 'custom' && sort.key === def.key,
+      onSelect: () => onSortChange({ field: 'custom', key: def.key, dir: sort.dir }),
     })),
     { separator: true },
     { label: 'Ascending', icon: <ArrowUpNarrowWide />, checked: sort.dir === 'asc', onSelect: () => onSortChange({ ...sort, dir: 'asc' }) },
@@ -73,7 +87,7 @@ export function TaskListToolbar({
     { heading: 'Group by' },
     ...groupChoices.map((g) => ({ label: GROUP_BY_LABELS[g], checked: groupBy === g, onSelect: () => onGroupByChange(g) })),
   ];
-  const sortLabel = `${SORT_FIELD_LABELS[sort.field]}${sort.dir === 'desc' ? ' ↓' : ''}`;
+  const sortLabel = `${sortLabelOf(sort, fields)}${sort.dir === 'desc' ? ' ↓' : ''}`;
   const groupLabel = groupBy === 'none' ? 'Group' : GROUP_BY_LABELS[groupBy];
 
   return (
@@ -132,12 +146,15 @@ export function TaskListToolbar({
               variant="ghost"
               hideLabelOnMobile
               icon={<ArrowUpDown />}
-              aria-label={`Sort: ${SORT_FIELD_LABELS[sort.field]}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}`}
+              aria-label={`Sort: ${sortLabelOf(sort, fields)}, ${sort.dir === 'asc' ? 'ascending' : 'descending'}`}
             >
               {sortLabel}
             </Button>
           }
         />
+        {fields.length > 0 && onCustomFiltersChange && (
+          <CustomFieldFilter fields={fields} value={customFilters} onChange={onCustomFiltersChange} />
+        )}
         <Menu
           label="Group"
           items={groupItems}
