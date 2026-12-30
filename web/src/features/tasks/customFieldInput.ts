@@ -5,9 +5,13 @@ export const CUSTOM_VALUE_MAX = 1e12;
 
 export type CustomParseResult = { ok: true; value: number | null } | { ok: false; error: string };
 
-/** Empty → null (clears the value). A comma works as the decimal mark. */
+/** 1,500 or 12,000,000.5: commas that group thousands. Read as 1500, never as 1.5. */
+const GROUPED = /^-?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/;
+
+/** Empty → null (clears the value). Commas group thousands; any other single comma is the decimal mark (2,5). */
 export function parseCustomInput(raw: string): CustomParseResult {
-  const s = raw.trim().replace(',', '.');
+  const text = raw.trim();
+  const s = GROUPED.test(text) ? text.replaceAll(',', '') : text.replace(',', '.');
   if (!s) return { ok: true, value: null };
   if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return { ok: false, error: 'Enter a number, e.g. 3 or 2.5' };
   const value = Number(s);
