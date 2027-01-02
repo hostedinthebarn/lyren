@@ -7,12 +7,23 @@
 //  - A set keeps each item's ref and title as they were; no table here has a foreign key to tasks, so archiving
 //    a task (a flag) or deleting it (a row) never touches the history. A deleted item stays in the result, marked
 //    deleted, and is no longer asked about.
-//  - A comparison is one row per unordered pair of a set: answering a pair again replaces the answer (the undo
-//    is deleting it). Each space has its own database, so nothing here says which space it is.
+//  - A comparison is one row per unordered pair of a set and voter (HL-10): answering a pair again replaces that
+//    voter's answer (the undo is deleting it). Each space has its own database, so nothing here says which space it is.
+//
+// Voting (Gary, 2026-12-28): any member of the space votes, agents included, and every vote counts the same. Each
+// voter gets their own question sequence from the engine, fed only their answers (`nextQuestion`). The result pools
+// everyone: per pair the side with more votes wins, an equal count is a tie, and that one answer per pair goes to
+// the unchanged engine, so a set with one voter ranks exactly as it did before voting existed.
+//
+// Anonymity is a project setting, anonymous by default (projects.prioritize_named_votes). A set is named only when
+// every project its tasks live in is named; then, and only then, do the answers of others (with who gave them)
+// leave this file. Otherwise a caller sees their own answers and counts, never another voter's. Turning the setting
+// on names only the votes cast from then on (Gary, 2026-12-30): each vote keeps whether it was named when given.
 
-import { PRIORITIZE_MAX_ITEMS, type PrioritizeChoiceInput, type PrioritizeConfirmInput, type PrioritizeSetCreateInput } from '@shared/schemas';
+import { PRIORITIZE_MAX_ITEMS, type PrioritizeChoiceInput, type PrioritizeProjectSettingsInput, type PrioritizeConfirmInput, type PrioritizeSetCreateInput } from '@shared/schemas';
 import type {
   PrioritizeChoiceDTO,
+  PrioritizeProjectSettingsDTO,
   PrioritizeItemDTO,
   PrioritizeNextDTO,
   PrioritizeResultDTO,
@@ -45,7 +56,15 @@ interface ItemRow {
   archived_at: string | null;
 }
 
-const toSetDTO = (r: SetRow, itemCount: number, answered: number): PrioritizeSetDTO => ({
+interface SetCounts {
+  itemCount: number;
+  /** Pairs answered by at least one voter. */
+  answered: number;
+  voters: number;
+  myAnswered: number;
+}
+
+const toSetDTO = (r: SetRow, c: SetCounts, namedVotes: boolean): PrioritizeSetDTO => ({
   id: r.id,
   name: r.name,
   scopeType: r.scope_type,
@@ -53,8 +72,11 @@ const toSetDTO = (r: SetRow, itemCount: number, answered: number): PrioritizeSet
   createdBy: r.created_by,
   createdAt: r.created_at,
   confirmedAt: r.confirmed_at,
-  itemCount,
-  answered,
+  itemCount: c.itemCount,
+  answered: c.answered,
+  voters: c.voters,
+  myAnswered: c.myAnswered,
+  namedVotes,
 });
 
 function requireSet(db: Db, id: number): SetRow {
@@ -63,17 +85,36 @@ function requireSet(db: Db, id: number): SetRow {
   return row;
 }
 
-function counts(db: Db, setId: number): { itemCount: number; answered: number } {
-  return db.get<{ itemCount: number; answered: number }>(
+function counts(db: Db, setId: number, userId: number): SetCounts {
+  return db.get<SetCounts>(
     `SELECT (SELECT COUNT(*) FROM prioritization_items WHERE set_id = :setId) AS itemCount,
-            (SELECT COUNT(*) FROM prioritization_comparisons WHERE set_id = :setId) AS answered`,
-    { setId },
+            (SELECT COUNT(*) FROM (SELECT DISTINCT task_lo, task_hi FROM prioritization_comparisons WHERE set_id = :setId)) AS answered,
+            (SELECT COUNT(DISTINCT voter_key) FROM prioritization_comparisons WHERE set_id = :setId) AS voters,
+            (SELECT COUNT(*) FROM prioritization_comparisons WHERE set_id = :setId AND voter_key = :voter) AS myAnswered`,
+    { setId, voter: voterKey(userId) },
   )!;
 }
 
-function setDTO(db: Db, row: SetRow): PrioritizeSetDTO {
-  const c = counts(db, row.id);
-  return toSetDTO(row, c.itemCount, c.answered);
+/** The voter's key in prioritization_comparisons: the user id as text (see migration 8). */
+const voterKey = (userId: number): string => String(userId);
+
+/**
+ * Whether the set's results name who voted: every project its tasks still live in has the setting on. A set with
+ * no live task (all deleted) is anonymous, the default.
+ */
+function isNamed(db: Db, setId: number): boolean {
+  const r = db.get<{ n: number; named: number | null }>(
+    `SELECT COUNT(*) AS n, MIN(named) AS named
+       FROM (SELECT DISTINCT p.id, p.prioritize_named_votes AS named
+               FROM prioritization_items i JOIN tasks t ON t.id = i.task_id JOIN projects p ON p.id = t.project_id
+              WHERE i.set_id = :setId)`,
+    { setId },
+  )!;
+  return r.n > 0 && r.named === 1;
+}
+
+function setDTO(db: Db, row: SetRow, userId: number): PrioritizeSetDTO {
+  return toSetDTO(row, counts(db, row.id, userId), isNamed(db, row.id));
 }
 
 /** The set's items; a task that still exists shows its current ref and title, a deleted one its snapshot. */
@@ -95,24 +136,42 @@ function readItems(db: Db, setId: number): PrioritizeItemDTO[] {
     }));
 }
 
-function readAnswers(db: Db, setId: number): Answer[] {
+type Vote = { task_lo: number; task_hi: number; winner: number | null };
+
+/** One voter's own answers, in the order given. */
+function readOwnAnswers(db: Db, setId: number, userId: number): Answer[] {
   return db
-    .all<{ task_lo: number; task_hi: number; winner: number | null }>(
-      'SELECT task_lo, task_hi, winner FROM prioritization_comparisons WHERE set_id = :setId ORDER BY id',
-      { setId },
+    .all<Vote>(
+      'SELECT task_lo, task_hi, winner FROM prioritization_comparisons WHERE set_id = :setId AND voter_key = :voter ORDER BY id',
+      { setId, voter: voterKey(userId) },
     )
     .map((r) => ({ a: r.task_lo, b: r.task_hi, winner: r.winner }));
 }
 
-export function listSets(db: Db): PrioritizeSetDTO[] {
+/**
+ * Everyone's answers pooled, one per pair: the task with more votes wins, an equal count (or only ties) is a tie.
+ * Every vote counts the same. A pair with one voter keeps that voter's answer as it was.
+ */
+function readPooledAnswers(db: Db, setId: number): Answer[] {
   return db
-    .all<SetRow>('SELECT * FROM prioritization_sets ORDER BY id DESC')
-    .map((r) => setDTO(db, r));
+    .all<{ task_lo: number; task_hi: number; lo: number; hi: number }>(
+      `SELECT task_lo, task_hi, COALESCE(SUM(winner = task_lo), 0) AS lo, COALESCE(SUM(winner = task_hi), 0) AS hi
+         FROM prioritization_comparisons WHERE set_id = :setId
+        GROUP BY task_lo, task_hi ORDER BY MIN(id)`,
+      { setId },
+    )
+    .map((r) => ({ a: r.task_lo, b: r.task_hi, winner: r.lo > r.hi ? r.task_lo : r.hi > r.lo ? r.task_hi : null }));
 }
 
-export function getSet(db: Db, id: number): PrioritizeSetDTO & { items: PrioritizeItemDTO[] } {
+export function listSets(db: Db, ctx: { userId: number }): PrioritizeSetDTO[] {
+  return db
+    .all<SetRow>('SELECT * FROM prioritization_sets ORDER BY id DESC')
+    .map((r) => setDTO(db, r, ctx.userId));
+}
+
+export function getSet(db: Db, ctx: { userId: number }, id: number): PrioritizeSetDTO & { items: PrioritizeItemDTO[] } {
   const row = requireSet(db, id);
-  return { ...setDTO(db, row), items: readItems(db, id) };
+  return { ...setDTO(db, row, ctx.userId), items: readItems(db, id) };
 }
 
 /**
@@ -169,15 +228,18 @@ export function createSet(db: Db, ctx: { userId: number }, input: PrioritizeSetC
          FROM json_each(:rows)`,
       { setId: lastInsertRowid, now, rows: JSON.stringify(tasks) },
     );
-    return setDTO(db, requireSet(db, lastInsertRowid));
+    return setDTO(db, requireSet(db, lastInsertRowid), ctx.userId);
   });
 }
 
-/** The next question: the engine's pair among the items that still exist, or done. */
-export function nextQuestion(db: Db, setId: number): PrioritizeNextDTO {
+/**
+ * The caller's next question: the engine's pair among the items that still exist, from the caller's own answers
+ * only, or done. Another voter's answers neither skip nor settle a question for this one.
+ */
+export function nextQuestion(db: Db, ctx: { userId: number }, setId: number): PrioritizeNextDTO {
   requireSet(db, setId);
   const items = readItems(db, setId);
-  const answers = readAnswers(db, setId);
+  const answers = readOwnAnswers(db, setId, ctx.userId);
   const live = items.filter((i) => !i.deleted).map((i) => i.taskId);
   const pair = nextPair(
     items.map((i) => i.taskId),
@@ -189,10 +251,11 @@ export function nextQuestion(db: Db, setId: number): PrioritizeNextDTO {
     pair: pair ? [byId.get(pair[0])!, byId.get(pair[1])!] : null,
     done: pair === null,
     answered: answers.length,
+    voters: counts(db, setId, ctx.userId).voters,
   };
 }
 
-/** Record (or replace) the answer for a pair. Both tasks must be items of the set, and still exist. */
+/** Record (or replace) the caller's answer for a pair. Both tasks must be items of the set, and still exist. */
 export function recordChoice(db: Db, ctx: { userId: number }, setId: number, input: PrioritizeChoiceInput): PrioritizeChoiceDTO {
   return db.tx(() => {
     requireSet(db, setId);
@@ -206,47 +269,54 @@ export function recordChoice(db: Db, ctx: { userId: number }, setId: number, inp
     const hi = Math.max(input.a, input.b);
     const now = nowIso();
     db.run(
-      `INSERT INTO prioritization_comparisons (set_id, task_lo, task_hi, winner, answered_by, answered_at)
-       VALUES (:setId, :lo, :hi, :winner, :userId, :now)
-       ON CONFLICT (set_id, task_lo, task_hi) DO UPDATE
-         SET winner = excluded.winner, answered_by = excluded.answered_by, answered_at = excluded.answered_at`,
-      { setId, lo, hi, winner: input.winner, userId: ctx.userId, now },
+      `INSERT INTO prioritization_comparisons (set_id, task_lo, task_hi, winner, voter_key, answered_by, answered_at, named)
+       VALUES (:setId, :lo, :hi, :winner, :voter, :userId, :now, :named)
+       ON CONFLICT (set_id, task_lo, task_hi, voter_key) DO UPDATE
+         SET winner = excluded.winner, answered_by = excluded.answered_by, answered_at = excluded.answered_at, named = excluded.named`,
+      { setId, lo, hi, winner: input.winner, voter: voterKey(ctx.userId), userId: ctx.userId, now, named: isNamed(db, setId) ? 1 : 0 },
     );
     return { a: lo, b: hi, winner: input.winner, answeredBy: ctx.userId, answeredAt: now };
   });
 }
 
-/** Take an answer back (the undo): the pair becomes a question again. 404 when it was not answered. */
-export function undoChoice(db: Db, setId: number, a: number, b: number): void {
+/** Take the caller's own answer back (the undo): the pair becomes their question again. 404 when they had not answered it. */
+export function undoChoice(db: Db, ctx: { userId: number }, setId: number, a: number, b: number): void {
   requireSet(db, setId);
   const { changes } = db.run(
-    'DELETE FROM prioritization_comparisons WHERE set_id = :setId AND task_lo = :lo AND task_hi = :hi',
-    { setId, lo: Math.min(a, b), hi: Math.max(a, b) },
+    'DELETE FROM prioritization_comparisons WHERE set_id = :setId AND task_lo = :lo AND task_hi = :hi AND voter_key = :voter',
+    { setId, lo: Math.min(a, b), hi: Math.max(a, b), voter: voterKey(ctx.userId) },
   );
   if (changes === 0) throw notFound('Answer');
 }
 
-export function listChoices(db: Db, setId: number): PrioritizeChoiceDTO[] {
+/**
+ * The caller's own answers; in a named set (see isNamed) also the others' that were named when cast, each with who
+ * gave it. An answer given while the set was anonymous is never returned to anyone else. In an anonymous set
+ * nobody else's answer, nor an id of anyone else, is returned.
+ */
+export function listChoices(db: Db, ctx: { userId: number }, setId: number): PrioritizeChoiceDTO[] {
   requireSet(db, setId);
+  const named = isNamed(db, setId);
   return db
-    .all<{ task_lo: number; task_hi: number; winner: number | null; answered_by: number | null; answered_at: string }>(
-      'SELECT task_lo, task_hi, winner, answered_by, answered_at FROM prioritization_comparisons WHERE set_id = :setId ORDER BY id',
-      { setId },
+    .all<{ task_lo: number; task_hi: number; winner: number | null; voter_key: string; answered_by: number | null; answered_at: string }>(
+      `SELECT task_lo, task_hi, winner, voter_key, answered_by, answered_at FROM prioritization_comparisons
+        WHERE set_id = :setId AND ((:named = 1 AND named = 1) OR voter_key = :voter) ORDER BY id`,
+      { setId, named: named ? 1 : 0, voter: voterKey(ctx.userId) },
     )
     .map((r) => ({ a: r.task_lo, b: r.task_hi, winner: r.winner, answeredBy: r.answered_by, answeredAt: r.answered_at }));
 }
 
 /** The ranking so far, every item of the set (deleted ones included, marked), best first. */
-export function getResult(db: Db, setId: number): PrioritizeResultDTO {
+export function getResult(db: Db, ctx: { userId: number }, setId: number): PrioritizeResultDTO {
   const row = requireSet(db, setId);
   const items = readItems(db, setId);
-  const answers = readAnswers(db, setId);
+  const answers = readPooledAnswers(db, setId);
   const ids = items.map((i) => i.taskId);
   const byId = new Map(items.map((i) => [i.taskId, i]));
   const ranked = rank(ids, answers);
   const done = nextPair(ids, answers, items.filter((i) => !i.deleted).map((i) => i.taskId)) === null;
   return {
-    set: toSetDTO(row, items.length, answers.length),
+    set: setDTO(db, row, ctx.userId),
     done,
     items: ranked.map((r) => ({
       ...byId.get(r.id)!,
@@ -268,7 +338,7 @@ export function getResult(db: Db, setId: number): PrioritizeResultDTO {
  */
 export function confirmResult(db: Db, actor: { userId: number }, setId: number, input: PrioritizeConfirmInput): PrioritizeResultDTO {
   db.tx(() => {
-    const result = getResult(db, setId);
+    const result = getResult(db, actor, setId);
     if (!result.done && !input.allowIncomplete) {
       throw conflict('Some pairs are still open. Finish the questions, or confirm with allowIncomplete.');
     }
@@ -309,5 +379,19 @@ export function confirmResult(db: Db, actor: { userId: number }, setId: number, 
     }
     db.run('UPDATE prioritization_sets SET confirmed_at = :now WHERE id = :setId', { setId, now });
   });
-  return getResult(db, setId);
+  return getResult(db, actor, setId);
+}
+
+/** A project's voting setting (Gary, 2026-12-28): named or anonymous results, anonymous by default. */
+export function getProjectSettings(db: Db, projectId: number): PrioritizeProjectSettingsDTO {
+  const p = db.get<{ id: number; named: number }>('SELECT id, prioritize_named_votes AS named FROM projects WHERE id = :projectId', { projectId });
+  if (!p) throw notFound('Project');
+  return { projectId: p.id, namedVotes: p.named === 1 };
+}
+
+/** Change it. Admins only (the route's check). Turning it on names only votes cast from then on; turning it off hides every name. */
+export function setProjectSettings(db: Db, projectId: number, input: PrioritizeProjectSettingsInput): PrioritizeProjectSettingsDTO {
+  getProjectSettings(db, projectId);
+  db.run('UPDATE projects SET prioritize_named_votes = :named WHERE id = :projectId', { projectId, named: input.namedVotes ? 1 : 0 });
+  return getProjectSettings(db, projectId);
 }

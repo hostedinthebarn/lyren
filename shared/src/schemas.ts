@@ -898,3 +898,7 @@ export type PrioritizeChoiceInput = z.input<typeof prioritizeChoiceInput>;
 /** Confirming writes priority_rank to the tasks; before every question is answered it needs allowIncomplete. */
 export const prioritizeConfirmInput = z.object({ allowIncomplete: z.boolean().optional() });
 export type PrioritizeConfirmInput = z.input<typeof prioritizeConfirmInput>;
+
+/** A project's voting setting for pairwise prioritization (HL-10): whether results name who voted. Default false. */
+export const prioritizeProjectSettingsInput = z.object({ namedVotes: z.boolean() });
+export type PrioritizeProjectSettingsInput = z.input<typeof prioritizeProjectSettingsInput>;

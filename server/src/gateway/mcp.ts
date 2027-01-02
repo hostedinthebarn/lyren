@@ -348,7 +348,7 @@ const TOOLS: Tool[] = [
   {
     name: 'prioritize_next_pair',
     description:
-      'The next pair to ask in a ranking set: {pair: [taskA, taskB], done, answered}, where each task has taskId, ref and title. ' +
+      'The next pair to ask this person in a ranking set: {pair: [taskA, taskB], done, answered}, where each task has taskId, ref and title. Every member of the space answers on their own, so the pair and the count are this person\'s, not the group\'s. ' +
       'Interview protocol: put the two tasks to the person in plain words, one pair at a time, and never answer for them. ' +
       'Offer three answers: the first, the second, or equal (a tie). Say how many pairs are answered. ' +
       'Then call prioritize_record_choice. When done is true there are no more questions: call prioritize_result, show the order, ' +
@@ -388,7 +388,7 @@ const TOOLS: Tool[] = [
   {
     name: 'prioritize_result',
     description:
-      'The order so far for a ranking set: the set, done, and items by position (1 = most important) with wins, losses and ties. ' +
+      'The group\'s order so far for a ranking set (everyone\'s answers pooled, each vote equal; the set says how many have voted): the set, done, and items by position (1 = most important) with wins, losses and ties. ' +
       'Read-only: it changes no task. Confirming (which writes priority_rank on the tasks) is for an admin in the Lyren web app only; ' +
       'there is no tool for it. Arguments: space, setId.',
     params: { setId: idParam('The set id') },

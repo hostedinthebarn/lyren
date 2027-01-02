@@ -99,6 +99,8 @@ const EXPECTED: Record<string, GateRule> = {
   'DELETE /api/prioritize/sets/:id/choices/:a/:b': remove(),
   'GET /api/prioritize/sets/:id/result': view(),
   'POST /api/prioritize/sets/:id/confirm': edit('admin'),
+  'GET /api/prioritize/projects/:id/settings': view(),
+  'PUT /api/prioritize/projects/:id/settings': edit('admin'),
   'GET /api/dashboard': view(),
   'GET /api/search': view(),
 };

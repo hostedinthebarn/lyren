@@ -527,7 +527,7 @@ describe('inspectDatabase and refuseNewer (§9.6 step 2)', () => {
     expect(inspectDatabase(path.join(path.dirname(cfg.dbPath), 'spaces', `${spaces.team}.db`))).toEqual({
       kind: 'space',
       version: SPACE_MIGRATIONS.migrations.length,
-      compatibleFrom: 1,
+      compatibleFrom: SPACE_MIGRATIONS.migrations.length, // migration 8 is not additive (HL-10)
       spaceId: spaces.team,
       newer: false,
     });

@@ -3,6 +3,9 @@
 //
 // A set lives on the server from the moment it is made, so closing the dialog loses nothing: the first screen lists
 // unfinished sets to continue, which is also how a member's answers reach an admin who applies them.
+//
+// Voting (HL-10): every member answers on their own and the result pools everyone, each vote equal. Who voted is
+// shown only when the project's setting says so; an admin changes it on the pick step.
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { PrioritizeItemDTO, PrioritizeSetDTO } from '@shared/types';
@@ -12,9 +15,11 @@ import {
   useCreatePrioritizeSet,
   usePrioritizeChoices,
   usePrioritizeNext,
+  usePrioritizeProjectSettings,
   usePrioritizeResult,
   usePrioritizeSets,
   useRecordPrioritizeChoice,
+  useSetPrioritizeProjectSettings,
   useUndoPrioritizeChoice,
 } from '../../api/prioritize';
 import { ApiError } from '../../api/client';
@@ -22,7 +27,7 @@ import { useTaskQuery } from '../../api/tasks';
 import { useSpace } from '../../app/space';
 import { Button, Checkbox, Dialog, Field, Input, toast, useConfirm } from '../../components/ui';
 import { pluralize } from '../../lib/format';
-import { hasSelectionDraft, latestChoice, selectionMessage, selectionState } from './prioritizeModel';
+import { hasSelectionDraft, latestChoice, selectionMessage, selectionState, votersNote } from './prioritizeModel';
 
 export interface PrioritizeScope {
   projectId: number;
@@ -100,6 +105,9 @@ function SelectStep({
   const sets = usePrioritizeSets();
   const [off, setOff] = useState<ReadonlySet<number>>(new Set());
   const [name, setName] = useState('');
+  const { permissions } = useSpace();
+  const voting = usePrioritizeProjectSettings(scope.projectId);
+  const setVoting = useSetPrioritizeProjectSettings(scope.projectId);
 
   const tasks = useMemo(() => query.data?.tasks ?? [], [query.data]);
   const chosen = useMemo(() => tasks.filter((t) => !off.has(t.id)), [tasks, off]);
@@ -136,7 +144,7 @@ function SelectStep({
               <div key={s.id} className="flex items-center gap-2 text-sm">
                 <span className="min-w-0 flex-1 truncate">{s.name}</span>
                 <span className="shrink-0 text-xs text-fg-muted">
-                  {pluralize(s.itemCount, 'task')} · {s.answered} answered
+                  {pluralize(s.itemCount, 'task')} · {pluralize(s.voters, 'voter')} · you answered {s.myAnswered}
                 </span>
                 <Button size="sm" onClick={() => onStart(s.id)}>
                   Continue
@@ -150,6 +158,23 @@ function SelectStep({
       <Field label="Name" hint="Shown on the cards, next to the rank.">
         <Input value={name} placeholder={scope.label} maxLength={200} onChange={(e) => setName(e.target.value)} />
       </Field>
+
+      <section aria-label="Voting" className="flex flex-col gap-1.5 rounded-lg border border-border p-3 text-sm">
+        <p className="text-fg-muted">
+          Every member of the space can answer these questions, and every vote counts the same. The result is the group's order.
+        </p>
+        {voting.data &&
+          (permissions.manageStructure ? (
+            <Checkbox
+              checked={voting.data.namedVotes}
+              disabled={setVoting.isPending}
+              onCheckedChange={(on) => setVoting.mutate({ namedVotes: on }, { onError: (err) => toast.error(err) })}
+              label="Show who voted in this project, for votes cast from now on (otherwise votes are anonymous)"
+            />
+          ) : (
+            <p className="text-fg-muted">{voting.data.namedVotes ? 'This project shows who voted.' : 'Votes in this project are anonymous.'}</p>
+          ))}
+      </section>
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-2 text-sm">
@@ -224,7 +249,7 @@ function LoopStep({ setId, onBack, onClose }: { setId: number; onBack: () => voi
   if (next.data.done || next.data.pair === null || showResult) {
     return <ResultStep setId={setId} onBack={() => (showResult && next.data?.pair ? setShowResult(false) : onBack())} onClose={onClose} />;
   }
-  return <AskStep setId={setId} pair={next.data.pair} answered={next.data.answered} onBack={onBack} onShowResult={() => setShowResult(true)} />;
+  return <AskStep setId={setId} pair={next.data.pair} answered={next.data.answered} voters={next.data.voters} onBack={onBack} onShowResult={() => setShowResult(true)} />;
 }
 
 /** Undo takes back the answer given last; the set's loop refetches, so the pair (or the result) updates itself. */
@@ -242,12 +267,14 @@ function AskStep({
   setId,
   pair,
   answered,
+  voters,
   onBack,
   onShowResult,
 }: {
   setId: number;
   pair: [PrioritizeItemDTO, PrioritizeItemDTO];
   answered: number;
+  voters: number;
   onBack: () => void;
   onShowResult: () => void;
 }) {
@@ -261,7 +288,8 @@ function AskStep({
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-fg-muted" data-testid="prioritize-progress">
-        {pluralize(answered, 'pair')} answered. Which should come first?
+        You have answered {pluralize(answered, 'pair')}
+        {voters > 0 ? ` (${pluralize(voters, 'person', 'people')} so far)` : ''}. Which should come first?
       </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {[a, b].map((item) => (
@@ -334,9 +362,10 @@ function ResultStep({ setId, onBack, onClose }: { setId: number; onBack: () => v
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm text-fg-muted">
-        {data.done ? 'Every pair is answered.' : `${pluralize(set?.answered ?? 0, 'pair')} answered so far; the order may still change.`}
+        {data.done ? 'The group order is settled.' : `${pluralize(set?.answered ?? 0, 'pair')} answered by the group so far; the order may still change.`}
         {set?.confirmedAt ? ' This result has been applied before.' : ''}
       </p>
+      {set && <p className="text-sm text-fg-muted">{votersNote(set.voters, set.namedVotes)}</p>}
       <ol className="max-h-[45dvh] divide-y divide-border overflow-y-auto rounded-lg border border-border" aria-label="Result">
         {data.items.map((item) => (
           <li key={item.taskId} className="flex items-baseline gap-3 px-3 py-1.5 text-sm" data-testid="prioritize-result-item">

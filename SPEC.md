@@ -531,7 +531,7 @@ is the attribution now; a placeholder's row goes); `POST …/people/me/disown` (
 attributed to the caller to the space's placeholder "Unknown (imported)" (made by the first disown, shared by the
 later ones). Neither records activity.
 
-### 5.12 Pairwise prioritization (HL-5, space migration 6)
+### 5.12 Pairwise prioritization (HL-5, space migration 6; voting HL-10, migration 8)
 A **set** (`prioritization_sets`) is the tasks to rank: the open, unarchived tasks of a project or an epic, or an
 explicit list, 2 to `PRIORITIZE_MAX_ITEMS` (60; more is a 400, never a quiet subset). Each item
 (`prioritization_items`) keeps the task's ref and title as they were when the set was made. A **comparison**
@@ -549,6 +549,22 @@ the two tasks, or NULL for a tie. Answering a pair again replaces the earlier an
   (`changes: [{ field: 'priorityRank', from, to }]`, plus `prioritySetId` and `prioritySetName`) and a new
   `updated_at`.
 - **Permissions:** viewers read; members create sets, answer and undo; **only admins confirm**.
+- **Voting (HL-10, migration 8; Gary, 2026-12-28):** any member of the space votes, agents included (viewers cannot
+  write, so they cannot vote); every vote counts the same. A comparison is one row per set, pair and voter
+  (`voter_key`: the user id as text, `legacy` for an answer from before migration 8, `import:<n>` for an imported
+  voter; it outlives the account, which leaves `answered_by` NULL, a former member). `next`, `choices` and undo are the
+  caller's own, and each voter gets their own question sequence from the engine, fed only their answers. The
+  **result pools everyone**: per pair the task with more votes wins, equal counts are a tie, and that one answer per
+  pair goes to the unchanged engine, so one voter ranks exactly as before. **Anonymity is a project setting**
+  (`projects.prioritize_named_votes`, default 0 = anonymous; `GET/PUT /api/prioritize/projects/:id/settings`, PUT
+  admins only). A set is named only when every project of its live tasks is named. Anonymous: a caller sees their own
+  answers and counts (`voters`, `myAnswered`), never another voter's answer or id, whatever their role. Named: `choices`
+  also returns the others' votes that were named when cast (`named` on the row), with `answeredBy`. **A vote cast
+  while the set was anonymous stays anonymous** (Gary, 2026-12-30), whatever the setting says later; an imported
+  vote and one from before migration 8 count as anonymous. Archive: each comparison has an optional `voter` number (per set, no
+  identity), and projects an optional `prioritizeNamedVotes`. **Migration 8 rebuilds the comparisons table and is not
+  additive** (`compatibleFrom` 8): an older build refuses the database, so roll back from the pre-upgrade snapshot.
+  Not built: closing a set (confirming already ends it), per-pair agreement figures, adaptive sharing of one sequence.
 - **Tasks:** `priorityRank` and `prioritySetId` are on `TaskDTO`. `TaskFilter.hasPriorityRank` filters, and the
   `priorityRank` sort puts nulls last.
 - **Archive (v2, no version bump):** tasks carry optional `priorityRank` and `prioritySetId`, and an optional top-level

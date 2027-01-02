@@ -307,7 +307,7 @@ export function writeImport(db: Db, plan: ImportPlan, o: { now: string; safety: 
       'projects',
       [
         ...['id', 'key', 'name', 'name_fold', 'description', 'description_fold', 'color', 'status', 'position'],
-        ...['task_counter', 'created_at', 'updated_at'],
+        ...['task_counter', 'prioritize_named_votes', 'created_at', 'updated_at'],
       ],
       d.projects.map((p) => ({
         id: p.id,
@@ -320,6 +320,7 @@ export function writeImport(db: Db, plan: ImportPlan, o: { now: string; safety: 
         status: p.status,
         position: p.position,
         task_counter: Math.max(p.taskCounter, maxNumber.get(p.id) ?? 0),
+        prioritize_named_votes: p.prioritizeNamedVotes ? 1 : 0,
         created_at: p.createdAt,
         updated_at: p.updatedAt,
       })),
@@ -508,13 +509,14 @@ export function writeImport(db: Db, plan: ImportPlan, o: { now: string; safety: 
     insertRows(
       db,
       'prioritization_comparisons',
-      ['id', 'set_id', 'task_lo', 'task_hi', 'winner', 'answered_by', 'answered_at'],
+      ['id', 'set_id', 'task_lo', 'task_hi', 'winner', 'voter_key', 'answered_by', 'answered_at'],
       pr.comparisons.map((c) => ({
         id: c.id,
         set_id: c.setId,
         task_lo: c.taskLo,
         task_hi: c.taskHi,
         winner: c.winner,
+        voter_key: `import:${c.voter ?? 0}`, // nobody is named; voters of one set stay apart
         answered_by: null,
         answered_at: c.answeredAt,
       })),

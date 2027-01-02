@@ -726,7 +726,8 @@ export interface SpaceArchiveDTO {
   settings: SpaceSettings;
   statuses: ExportDTO['statuses'];
   tags: ExportDTO['tags'];
-  projects: ExportDTO['projects'];
+  /** `prioritizeNamedVotes` (HL-10): absent in older archives, and when false (anonymous). */
+  projects: Array<ExportDTO['projects'][number] & { prioritizeNamedVotes?: boolean }>;
   milestones: ExportDTO['milestones'];
   epics: ExportDTO['epics'];
   /** `blockedBy`: the task's blockers (task dependencies); absent in archives written before them. */
@@ -1109,8 +1110,19 @@ export interface PrioritizeSetDTO {
   /** When the result was last written to the tasks (priority_rank); null before the first confirm. */
   confirmedAt: string | null;
   itemCount: number;
-  /** Pairs answered so far. */
+  /** Pairs answered by at least one voter. */
   answered: number;
+  /** How many people have answered something (a count only; never who, unless `namedVotes`). */
+  voters: number;
+  /** Pairs the caller has answered themselves. */
+  myAnswered: number;
+  /** Results name who voted (the project setting, HL-10); false = anonymous, the default. */
+  namedVotes: boolean;
+}
+
+export interface PrioritizeProjectSettingsDTO {
+  projectId: number;
+  namedVotes: boolean;
 }
 
 export interface PrioritizeItemDTO {
@@ -1124,10 +1136,13 @@ export interface PrioritizeItemDTO {
 }
 
 export interface PrioritizeNextDTO {
-  /** The pair to ask, or null when the order is settled (`done`). */
+  /** The caller's own next pair, or null when the order is settled for them (`done`). */
   pair: [PrioritizeItemDTO, PrioritizeItemDTO] | null;
   done: boolean;
+  /** Pairs the caller has answered. */
   answered: number;
+  /** How many people have answered something in this set, the caller included once they have. */
+  voters: number;
 }
 
 export interface PrioritizeResultItemDTO extends PrioritizeItemDTO {

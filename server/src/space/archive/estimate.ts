@@ -26,7 +26,7 @@ export const ROW_WEIGHTS = {
   task_links: 2,
   prioritization_sets: 1,
   prioritization_items: 1,
-  prioritization_comparisons: 2,
+  prioritization_comparisons: 3, // the table, its UNIQUE autoindex and prioritization_comparisons_set (migration 8)
   comments: 2,
   work_logs: 3,
   activity: 3,

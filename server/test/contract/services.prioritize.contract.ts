@@ -7,7 +7,10 @@ import { HttpError } from '../../src/http/errors';
 import {
   confirmResult,
   createSet,
+  getProjectSettings,
   getResult,
+  listChoices,
+  setProjectSettings,
   nextQuestion,
   recordChoice,
   undoChoice,
@@ -24,7 +27,7 @@ function setup({ db }: SpaceDb, n: number) {
 function answerAll(db: Db, userId: number, setId: number, order: number[]): number {
   let asked = 0;
   for (;;) {
-    const q = nextQuestion(db, setId);
+    const q = nextQuestion(db, { userId }, setId);
     if (q.done || !q.pair) return asked;
     const [a, b] = q.pair.map((i) => i.taskId) as [number, number];
     const winner = order.indexOf(a) < order.indexOf(b) ? a : b;
@@ -32,6 +35,16 @@ function answerAll(db: Db, userId: number, setId: number, order: number[]): numb
     asked++;
     if (asked > 500) throw new Error('did not converge');
   }
+}
+
+/** A second (or third) member of the space: their mirror row, so their answers can name them. */
+function voter(db: Db, id: number): { userId: number } {
+  db.run(
+    `INSERT INTO users (id, kind, display_name, email, is_member, updated_at)
+     VALUES (:id, 'account', :name, :email, 1, '2026-01-01T00:00:00.000Z')`,
+    { id, name: `Voter ${id}`, email: `v${id}@example.com` },
+  );
+  return { userId: id };
 }
 
 function status(fn: () => unknown): number {
@@ -52,7 +65,7 @@ export function definePrioritizeContract(adapter: string, withSpaceDb: WithSpace
         const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
         const order = [ids[3]!, ids[0]!, ids[4]!, ids[1]!, ids[2]!];
         answerAll(db, space.userId, set.id, order);
-        const result = getResult(db, set.id);
+        const result = getResult(db, space, set.id);
         expect(result.done).toBe(true);
         expect(result.items.map((i) => i.taskId)).toEqual(order);
         expect(result.items.map((i) => i.position)).toEqual([1, 2, 3, 4, 5]);
@@ -89,11 +102,11 @@ export function definePrioritizeContract(adapter: string, withSpaceDb: WithSpace
         const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
         recordChoice(db, space, set.id, { a, b, winner: a });
         recordChoice(db, space, set.id, { a: b, b: a, winner: b });
-        expect(getResult(db, set.id).set.answered).toBe(1);
-        expect(getResult(db, set.id).items[0]!.taskId).toBe(b);
-        undoChoice(db, set.id, a, b);
-        expect(getResult(db, set.id).set.answered).toBe(0);
-        expect(status(() => undoChoice(db, set.id, a, b))).toBe(404);
+        expect(getResult(db, space, set.id).set.answered).toBe(1);
+        expect(getResult(db, space, set.id).items[0]!.taskId).toBe(b);
+        undoChoice(db, space, set.id, a, b);
+        expect(getResult(db, space, set.id).set.answered).toBe(0);
+        expect(status(() => undoChoice(db, space, set.id, a, b))).toBe(404);
         expect(status(() => recordChoice(db, space, set.id, { a, b: 9999, winner: a }))).toBe(400);
         void c;
       });
@@ -143,7 +156,7 @@ export function definePrioritizeContract(adapter: string, withSpaceDb: WithSpace
           { id: ids[2]! },
         )!;
         expect(t).toEqual({ priority_rank: 1, priority_set_id: s2.id });
-        expect(getResult(db, s1.id).items.map((i) => i.taskId)).toEqual([ids[0], ids[1], ids[2]]);
+        expect(getResult(db, space, s1.id).items.map((i) => i.taskId)).toEqual([ids[0], ids[1], ids[2]]);
       });
     });
 
@@ -153,7 +166,7 @@ export function definePrioritizeContract(adapter: string, withSpaceDb: WithSpace
         const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
         answerAll(db, space.userId, set.id, ids);
         db.run('UPDATE tasks SET archived_at = :t WHERE id = :id', { t: '2026-03-02T00:00:00.000Z', id: ids[1]! });
-        const result = getResult(db, set.id);
+        const result = getResult(db, space, set.id);
         expect(result.items).toHaveLength(3);
         const item = result.items.find((i) => i.taskId === ids[1])!;
         expect(item.archived).toBe(true);
@@ -170,16 +183,16 @@ export function definePrioritizeContract(adapter: string, withSpaceDb: WithSpace
         const before = count();
         expect(before).toBeGreaterThan(0);
         const gone = ids[1]!;
-        const ref = getResult(db, set.id).items.find((i) => i.taskId === gone)!.ref;
+        const ref = getResult(db, space, set.id).items.find((i) => i.taskId === gone)!.ref;
         db.run('DELETE FROM tasks WHERE id = :id', { id: gone });
         expect(count()).toBe(before);
-        const result = getResult(db, set.id);
+        const result = getResult(db, space, set.id);
         const item = result.items.find((i) => i.taskId === gone)!;
         expect(item.deleted).toBe(true);
         expect(item.ref).toBe(ref);
         expect(item.title).toBe('T1');
         expect(result.items.map((i) => i.taskId)).toEqual(ids);
-        expect(nextQuestion(db, set.id).done).toBe(true);
+        expect(nextQuestion(db, space, set.id).done).toBe(true);
         expect(status(() => recordChoice(db, space, set.id, { a: gone, b: ids[0]!, winner: ids[0]! }))).toBe(409);
         // Confirming writes only the tasks that still exist.
         confirmResult(db, space, set.id, {});
@@ -189,6 +202,116 @@ export function definePrioritizeContract(adapter: string, withSpaceDb: WithSpace
         // A re-run leaves the deleted task out.
         const again = createSet(db, space, { scope: { type: 'project', projectId: 1 } });
         expect(again.itemCount).toBe(2);
+      });
+    });
+
+    it('two voters answer the same pair without overwriting each other', async () => {
+      await withSpaceDb((space) => {
+        const { db, ids } = setup(space, 3);
+        const [a, b] = ids as [number, number, number];
+        const other = voter(db, space.userId + 1);
+        const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
+        recordChoice(db, space, set.id, { a, b, winner: a });
+        recordChoice(db, other, set.id, { a, b, winner: b });
+        expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM prioritization_comparisons')!.n).toBe(2);
+        const s = getResult(db, space, set.id).set;
+        expect(s.voters).toBe(2);
+        expect(s.answered).toBe(1);
+        expect(s.myAnswered).toBe(1);
+        // Re-answering replaces only the caller's own answer.
+        recordChoice(db, other, set.id, { a, b, winner: a });
+        expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM prioritization_comparisons')!.n).toBe(2);
+        // Undo takes back only the caller's own.
+        undoChoice(db, other, set.id, a, b);
+        expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM prioritization_comparisons')!.n).toBe(1);
+        expect(status(() => undoChoice(db, other, set.id, a, b))).toBe(404);
+      });
+    });
+
+    it('pools votes one each: the majority wins a pair and an equal split is a tie', async () => {
+      await withSpaceDb((space) => {
+        const { db, ids } = setup(space, 2);
+        const [a, b] = ids as [number, number];
+        const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
+        const vs = [space, voter(db, space.userId + 1), voter(db, space.userId + 2)];
+        const v = (n: number) => vs[n]!;
+        recordChoice(db, v(0), set.id, { a, b, winner: a });
+        recordChoice(db, v(1), set.id, { a, b, winner: b });
+        let r = getResult(db, space, set.id);
+        expect(r.items.map((i) => i.ties)).toEqual([1, 1]);
+        recordChoice(db, v(2), set.id, { a, b, winner: b });
+        r = getResult(db, space, set.id);
+        expect(r.items[0]!.taskId).toBe(b);
+        expect(r.items.map((i) => i.wins)).toEqual([1, 0]);
+      });
+    });
+
+    it('each voter has their own question sequence', async () => {
+      await withSpaceDb((space) => {
+        const { db, ids } = setup(space, 3);
+        const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
+        const other = voter(db, space.userId + 1);
+        answerAll(db, space.userId, set.id, ids);
+        expect(nextQuestion(db, space, set.id).done).toBe(true);
+        const theirs = nextQuestion(db, other, set.id);
+        expect(theirs.done).toBe(false);
+        expect(theirs.answered).toBe(0);
+      });
+    });
+
+    it('one voter ranks exactly as before: the pooled answers equal their own', async () => {
+      await withSpaceDb((space) => {
+        const { db, ids } = setup(space, 6);
+        const order = [ids[5]!, ids[1]!, ids[0]!, ids[3]!, ids[4]!, ids[2]!];
+        const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
+        answerAll(db, space.userId, set.id, order);
+        expect(getResult(db, space, set.id).items.map((i) => i.taskId)).toEqual(order);
+      });
+    });
+
+    it('is anonymous by default, and names voters only when every project of the set says so', async () => {
+      await withSpaceDb((space) => {
+        const { db, projectId, ids } = setup(space, 3);
+        const other = voter(db, space.userId + 1);
+        const [a, b] = ids as [number, number, number];
+        const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
+        recordChoice(db, space, set.id, { a, b, winner: a });
+        recordChoice(db, other, set.id, { a, b, winner: b });
+        expect(set.namedVotes).toBe(false);
+        expect(getProjectSettings(db, projectId)).toEqual({ projectId, namedVotes: false });
+        // Anonymous: the caller sees only their own answer, and nobody else's id appears.
+        expect(listChoices(db, space, set.id)).toHaveLength(1);
+        expect(JSON.stringify(listChoices(db, space, set.id))).not.toContain(`"answeredBy":${other.userId}`);
+        setProjectSettings(db, projectId, { namedVotes: true });
+        expect(getResult(db, space, set.id).set.namedVotes).toBe(true);
+        // The vote cast while the set was anonymous stays hidden; answering again, now named, shows it.
+        expect(listChoices(db, space, set.id)).toHaveLength(1);
+        recordChoice(db, other, set.id, { a, b, winner: b });
+        expect(listChoices(db, space, set.id).map((c) => c.answeredBy).sort()).toEqual([space.userId, other.userId].sort());
+        // Off hides every name; a vote replaced meanwhile stays anonymous when it goes on again.
+        setProjectSettings(db, projectId, { namedVotes: false });
+        expect(listChoices(db, space, set.id)).toHaveLength(1);
+        recordChoice(db, other, set.id, { a, b, winner: a });
+        setProjectSettings(db, projectId, { namedVotes: true });
+        expect(listChoices(db, space, set.id)).toHaveLength(1);
+        // A second project that has not opted in makes the set anonymous again.
+        const p2 = insertProject(db, 'TWO');
+        const t2 = insertTask(db, { projectId: p2, title: 'X' });
+        const mixed = createSet(db, space, { scope: { type: 'tasks', taskIds: [ids[0]!, t2] } });
+        expect(mixed.namedVotes).toBe(false);
+        expect(status(() => setProjectSettings(db, 9999, { namedVotes: true }))).toBe(404);
+      });
+    });
+
+    it('a voter whose account is gone keeps their votes, as a former member', async () => {
+      await withSpaceDb((space) => {
+        const { db, ids } = setup(space, 3);
+        const [a, b] = ids as [number, number, number];
+        const set = createSet(db, space, { scope: { type: 'tasks', taskIds: ids } });
+        recordChoice(db, space, set.id, { a, b, winner: a });
+        db.run('UPDATE prioritization_comparisons SET answered_by = NULL');
+        expect(getResult(db, space, set.id).set.voters).toBe(1);
+        expect(db.get<{ n: number }>('SELECT COUNT(*) AS n FROM prioritization_comparisons')!.n).toBe(1);
       });
     });
   });

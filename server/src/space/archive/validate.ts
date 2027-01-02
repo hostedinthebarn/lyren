@@ -224,8 +224,8 @@ function readPrioritization(value: unknown, archive: Pick<ImportArchive, 'tasks'
         add(`comparisons.${i}`, `Comparison ${c.id}: task ${t} is not in set ${c.setId}`);
       }
     }
-    const k = `${c.setId}:${c.taskLo}:${c.taskHi}`;
-    if (pairs.has(k)) add(`comparisons.${i}.taskHi`, `Comparison ${c.id}: the pair is answered twice in set ${c.setId}`);
+    const k = `${c.setId}:${c.taskLo}:${c.taskHi}:${c.voter ?? 0}`;
+    if (pairs.has(k)) add(`comparisons.${i}.taskHi`, `Comparison ${c.id}: the pair is answered twice by the same voter in set ${c.setId}`);
     pairs.add(k);
   });
   archive.tasks.forEach((t, i) => {
